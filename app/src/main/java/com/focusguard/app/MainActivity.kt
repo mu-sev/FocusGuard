@@ -152,6 +152,21 @@ class MainActivity : AppCompatActivity() {
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
+    /** Subtle premium press feedback; returns false so normal click handling remains intact. */
+    private fun addPremiumPressAnimation(view: View) {
+        view.setOnTouchListener { target, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> target.animate()
+                    .scaleX(0.97f).scaleY(0.97f).alpha(0.88f)
+                    .setDuration(110L).start()
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> target.animate()
+                    .scaleX(1f).scaleY(1f).alpha(1f)
+                    .setDuration(180L).start()
+            }
+            false
+        }
+    }
+
     private fun buildScreen() {
         drawerLayout = DrawerLayout(this).apply {
             layoutParams = ViewGroup.LayoutParams(
@@ -327,6 +342,11 @@ class MainActivity : AppCompatActivity() {
 
         mainActionRow.addView(btnPrimaryAction)
         mainActionRow.addView(btnSecondaryAction)
+        addPremiumPressAnimation(btnPrimaryAction)
+        addPremiumPressAnimation(btnSecondaryAction)
+        addPremiumPressAnimation(btnOpenDrawer)
+        addPremiumPressAnimation(quickDurationDots)
+        addPremiumPressAnimation(taskPillText)
         foregroundCol.addView(mainActionRow)
 
         // شريط سفلي بسيط بـ 4 أيقونات صغيرة فقط
