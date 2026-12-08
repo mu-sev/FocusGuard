@@ -1142,37 +1142,166 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showQuickSessionDialog() {
-        val options = arrayOf(
-            "25 ${s("دقيقة", "min")}",
-            "50 ${s("دقيقة", "min")}",
-            "90 ${s("دقيقة", "min")}",
-            s("مدة مخصصة...", "Custom duration...")
-        )
-        AlertDialog.Builder(this)
-            .setTitle(s("مدة جلسة التركيز", "Focus Duration"))
-            .setItems(options) { _, which ->
-                when (which) {
-                    0 -> startFocusSession(25L)
-                    1 -> startFocusSession(50L)
-                    2 -> startFocusSession(90L)
-                    else -> {
-                        val ed = EditText(this).apply {
-                            inputType = InputType.TYPE_CLASS_NUMBER
-                            hint = "1 - 600"
-                        }
-                        AlertDialog.Builder(this)
-                            .setTitle(s("مدة مخصصة", "Custom Minutes"))
-                            .setView(ed)
-                            .setPositiveButton(s("بدء", "Start")) { _, _ ->
-                                val m = ed.text.toString().trim().toLongOrNull() ?: 0L
-                                if (m in 1L..600L) startFocusSession(m)
-                            }
-                            .setNegativeButton(s("إلغاء", "Cancel"), null)
-                            .show()
-                    }
-                }
+        val density = resources.displayMetrics.density
+        fun d(value: Int) = (value * density).toInt()
+        fun roundedBackground(color: String, stroke: String? = null): GradientDrawable =
+            GradientDrawable().apply {
+                cornerRadius = d(18).toFloat()
+                setColor(Color.parseColor(color))
+                if (stroke != null) setStroke(d(1), Color.parseColor(stroke))
             }
-            .show()
+
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(d(22), d(22), d(22), d(18))
+            background = roundedBackground("#17172F", "#554F467E")
+        }
+
+        val eyebrow = TextView(this).apply {
+            text = s("جلسة جديدة", "NEW SESSION")
+            textSize = 11f
+            letterSpacing = 0.16f
+            setTextColor(Color.parseColor("#B9A6FF"))
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val title = TextView(this).apply {
+            text = s("مدة جلسة التركيز", "Focus duration")
+            textSize = 23f
+            setTextColor(Color.WHITE)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setPadding(0, d(7), 0, d(5))
+        }
+        val subtitle = TextView(this).apply {
+            text = s("اختار المدة اللي تناسب تركيزك", "Choose a duration that works for you")
+            textSize = 13f
+            setTextColor(Color.parseColor("#A9A8C4"))
+        }
+        content.addView(eyebrow)
+        content.addView(title)
+        content.addView(subtitle)
+
+        val presets = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(0, d(20), 0, d(16))
+        }
+        val presetValues = listOf(25, 50, 90)
+        val presetLabels = listOf(
+            s("سريع", "Quick"),
+            s("عميق", "Deep"),
+            s("ممتد", "Extended")
+        )
+        presetValues.forEachIndexed { index, minutes ->
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                background = roundedBackground(
+                    if (index == 1) "#39305F" else "#24223F",
+                    if (index == 1) "#A78BFA" else "#514B70"
+                )
+                setPadding(d(7), d(14), d(7), d(13))
+                isClickable = true
+                isFocusable = true
+                val lp = LinearLayout.LayoutParams(0, d(100), 1f)
+                if (index > 0) lp.marginStart = d(8)
+                layoutParams = lp
+            }
+            val value = TextView(this).apply {
+                text = minutes.toString()
+                textSize = 27f
+                setTextColor(Color.WHITE)
+                typeface = Typeface.DEFAULT_BOLD
+            }
+            val unit = TextView(this).apply {
+                text = s("دقيقة", "MIN")
+                textSize = 10f
+                setTextColor(Color.parseColor("#C7BDF0"))
+                setPadding(0, d(1), 0, d(4))
+            }
+            val label = TextView(this).apply {
+                text = presetLabels[index]
+                textSize = 11f
+                setTextColor(Color.parseColor("#D8D3ED"))
+            }
+            card.addView(value)
+            card.addView(unit)
+            card.addView(label)
+            card.setOnClickListener { startFocusSession(minutes.toLong()) }
+            presets.addView(card)
+        }
+        content.addView(presets)
+
+        val customLabel = TextView(this).apply {
+            text = s("أو حدد مدة بنفسك", "OR SET A CUSTOM DURATION")
+            textSize = 11f
+            letterSpacing = 0.08f
+            setTextColor(Color.parseColor("#B9A6FF"))
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, d(3), 0, d(9))
+        }
+        val customInput = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            singleLine = true
+            textSize = 16f
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.parseColor("#77758F"))
+            hint = s("المدة بالدقائق (1 - 600)", "Minutes (1 - 600)")
+            background = roundedBackground("#22213D", "#62558D")
+            setPadding(d(15), d(12), d(15), d(12))
+        }
+        content.addView(customLabel)
+        content.addView(customInput)
+
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, d(17), 0, 0)
+        }
+        val cancel = TextView(this).apply {
+            text = s("إلغاء", "Cancel")
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#C4C1D8"))
+            background = roundedBackground("#292740", "#514B70")
+            setPadding(d(18), d(13), d(18), d(13))
+        }
+        val start = TextView(this).apply {
+            text = s("ابدأ التركيز  →", "Start focus  →")
+            textSize = 14f
+            gravity = Gravity.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.parseColor("#8B5CF6"), Color.parseColor("#6D5AE6"))
+            ).apply { cornerRadius = d(15).toFloat() }
+            setPadding(d(20), d(13), d(20), d(13))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                .apply { marginStart = d(9) }
+        }
+        actions.addView(cancel)
+        actions.addView(start)
+        content.addView(actions)
+
+        val dialog = AlertDialog.Builder(this)
+            .setView(content)
+            .create()
+        cancel.setOnClickListener { dialog.dismiss() }
+        start.setOnClickListener {
+            val minutes = customInput.text.toString().trim().toLongOrNull()
+            if (minutes == null || minutes !in 1L..600L) {
+                customInput.error = s("اكتب مدة من 1 إلى 600 دقيقة", "Enter 1 to 600 minutes")
+            } else {
+                dialog.dismiss()
+                startFocusSession(minutes)
+            }
+        }
+        dialog.show()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.window?.setLayout(
+            (resources.displayMetrics.widthPixels - d(36)),
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
     }
 
     private fun startFocusSession(minutes: Long) {
