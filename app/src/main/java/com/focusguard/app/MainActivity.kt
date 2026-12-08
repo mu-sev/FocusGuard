@@ -894,16 +894,9 @@ class MainActivity : AppCompatActivity() {
                 heading("الجدولة التلقائية", "Automatic Schedule")
                 addToggle("schedule_enabled", "تفعيل الجدول التلقائي", "Enable automatic schedule") { ensureServiceRunningIfNeeded() }
                 col.addView(TextView(this).apply {
-                    text = s("تعديل أوقات وأيام الجدول من شاشة الجدولة الحالية.", "Edit schedule days and times from the existing schedule screen.")
+                    text = s("يمكنك تشغيل أو إيقاف الجدولة التلقائية من هنا. إعداد أوقات وأيام مخصصة غير متاح في النسخة الحالية.", "You can enable or disable automatic scheduling here. Custom day/time configuration is not available in this version.")
                     textSize = 12f; setTextColor(Color.parseColor("#A9A5C5")); setPadding(dp(6), dp(8), dp(6), dp(8))
                 })
-                val status = Button(this).apply {
-                    text = s("فتح إعدادات الجدول", "Open schedule settings")
-                    setTextColor(Color.WHITE)
-                    background = GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(Color.parseColor("#39315F")) }
-                    setOnClickListener { showScheduleDialog() }
-                }
-                cardRow(status)
             }
             "timer" -> {
                 heading("التركيز والمؤقت", "Focus & Timer")
