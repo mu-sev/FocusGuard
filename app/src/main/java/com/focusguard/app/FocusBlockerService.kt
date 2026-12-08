@@ -18,7 +18,15 @@ import android.graphics.PixelFormat
 import android.provider.Settings
 import android.view.Gravity
 import android.view.WindowManager
+import android.view.View
 import android.widget.TextView
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.text.InputType
+import android.graphics.Typeface
+import android.widget.Toast
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import androidx.core.app.NotificationCompat
@@ -36,6 +44,10 @@ class FocusBlockerService : Service() {
     private var lastBlockedAtMs: Long = 0L
     private var floatingTimerView: TextView? = null
     private var floatingWindowManager: WindowManager? = null
+    private var blockedOverlayView: View? = null
+    private var blockedOverlayManager: WindowManager? = null
+    private var blockedOverlayParams: WindowManager.LayoutParams? = null
+    private var blockedOverlayPkg: String? = null
 
     companion object {
         const val CHANNEL_ID = "focus_guard_channel"
@@ -79,6 +91,7 @@ class FocusBlockerService : Service() {
         isRunning = false
         handler.removeCallbacks(monitorRunnable)
         removeFloatingTimer()
+        removeBlockedOverlay()
         super.onDestroy()
     }
 
@@ -240,6 +253,7 @@ class FocusBlockerService : Service() {
         }
 
         if (breakEndTime > now) {
+            removeBlockedOverlay()
             return
         }
 
@@ -247,34 +261,259 @@ class FocusBlockerService : Service() {
         val quotaExceeded = !fgPkg.isNullOrBlank() && QuotaManager.isQuotaExceeded(this, fgPkg)
         val shouldEnforce = (endTime > now) || scheduleActive || quotaExceeded
 
-        if (!shouldEnforce) return
-        if (fgPkg.isNullOrBlank() || fgPkg == packageName) return
-        if (isSystemOrLauncher(fgPkg)) return
+        if (!shouldEnforce) { removeBlockedOverlay(); return }
+        if (fgPkg.isNullOrBlank() || fgPkg == packageName) { removeBlockedOverlay(); return }
+        if (isSystemOrLauncher(fgPkg)) { removeBlockedOverlay(); return }
 
         val strictBlockApps = prefs.getBoolean("strict_block_apps", true)
         val isTargeted = (strictBlockApps && blockedSet.contains(fgPkg)) || quotaExceeded
-        if (!isTargeted) return
-
-        if (fgPkg == lastBlockedPkg && (now - lastBlockedAtMs) < 1200L) {
-            return
-        }
-        lastBlockedPkg = fgPkg
-        lastBlockedAtMs = now
-
-        val violations = prefs.getInt("violations_count", 0) + 1
-        prefs.edit().putInt("violations_count", violations).apply()
+        if (!isTargeted) { removeBlockedOverlay(); return }
 
         val appLabel = AppNameResolver.getAppLabel(this, fgPkg)
-        val blockIntent = Intent(this, BlockedActivity::class.java).apply {
-            addFlags(
-                Intent.FLAG_ACTIVITY_NEW_TASK or
-                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                    Intent.FLAG_ACTIVITY_SINGLE_TOP
-            )
-            putExtra("blocked_pkg", fgPkg)
-            putExtra("blocked_app_name", appLabel)
+        if (blockedOverlayPkg != fgPkg || blockedOverlayView == null) {
+            if (fgPkg != lastBlockedPkg || (now - lastBlockedAtMs) >= 1200L) {
+                lastBlockedPkg = fgPkg
+                lastBlockedAtMs = now
+                val violations = prefs.getInt("violations_count", 0) + 1
+                prefs.edit().putInt("violations_count", violations).apply()
+            }
+            if (Settings.canDrawOverlays(this)) {
+                showBlockedOverlay(fgPkg, appLabel)
+            } else {
+                val blockIntent = Intent(this, BlockedActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    putExtra("blocked_pkg", fgPkg)
+                    putExtra("blocked_app_name", appLabel)
+                }
+                try { startActivity(blockIntent) } catch (_: Exception) { }
+            }
         }
-        startActivity(blockIntent)
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun overlayText(
+        value: String,
+        size: Float,
+        color: Int,
+        bold: Boolean = false
+    ): TextView = TextView(this).apply {
+        text = value
+        textSize = size
+        setTextColor(color)
+        gravity = Gravity.CENTER
+        if (bold) typeface = Typeface.DEFAULT_BOLD
+        setPadding(dp(8), dp(8), dp(8), dp(8))
+    }
+
+    private fun overlayButton(label: String, color: Int, action: () -> Unit): Button =
+        Button(this).apply {
+            text = label
+            setTextColor(Color.WHITE)
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            background = GradientDrawable().apply {
+                cornerRadius = dp(16).toFloat()
+                setColor(color)
+            }
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setOnClickListener { action() }
+        }
+
+    private fun showBlockedOverlay(pkg: String, appName: String) {
+        if (!Settings.canDrawOverlays(this)) return
+        removeBlockedOverlay()
+        try {
+            val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+            val params = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.START
+                softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+            }
+            val root = buildBlockedOverlay(pkg, appName)
+            wm.addView(root, params)
+            blockedOverlayManager = wm
+            blockedOverlayParams = params
+            blockedOverlayView = root
+            blockedOverlayPkg = pkg
+        } catch (_: Exception) {
+            removeBlockedOverlay()
+        }
+    }
+
+    private fun buildBlockedOverlay(pkg: String, appName: String): View {
+        val prefs = getSharedPreferences("FocusGuardPrefs", Context.MODE_PRIVATE)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(Color.rgb(9, 10, 24))
+            setPadding(dp(24), dp(28), dp(24), dp(28))
+        }
+        val scroll = ScrollView(this)
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+        }
+        val shield = TextView(this).apply {
+            text = "✦"
+            textSize = 42f
+            setTextColor(Color.rgb(216, 204, 255))
+            gravity = Gravity.CENTER
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(70, 58, 120), Color.rgb(33, 26, 61))
+            ).apply {
+                shape = GradientDrawable.OVAL
+                setStroke(dp(2), Color.rgb(144, 124, 219))
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(104), dp(104)).apply {
+                bottomMargin = dp(12)
+            }
+        }
+        content.addView(shield)
+        content.addView(overlayText("ممنوع الفتح وقت التركيز!", 22f, Color.rgb(182, 156, 255), true))
+        val appChip = overlayText(appName, 18f, Color.WHITE, true).apply {
+            background = GradientDrawable().apply {
+                cornerRadius = dp(22).toFloat()
+                setColor(Color.rgb(33, 29, 57))
+                setStroke(dp(1), Color.rgb(85, 74, 131))
+            }
+            setPadding(dp(24), dp(12), dp(24), dp(12))
+        }
+        content.addView(appChip)
+        content.addView(overlayText(pkg, 10f, Color.rgb(153, 146, 184)))
+        val goal = prefs.getString("current_session_goal", "").orEmpty().trim()
+        if (goal.isNotEmpty()) {
+            content.addView(overlayText("🎯 هدف جلستك الحالية\n$goal", 15f, Color.rgb(196, 181, 253), true))
+        }
+        val customQuote = prefs.getString("custom_block_message", "").orEmpty().trim()
+        val quotes = listOf(
+            "التركيز دلوقتي هو اللي هيوفر عليك ندم بعدين. ارجع لمهمتك!",
+            "دقيقة التزام واحدة أقوى من ساعة تشتيت. كمل!",
+            "هدفك يستاهل إنك تقفل التشتيت لحد ما تخلص اللي عليك."
+        )
+        val quote = if (customQuote.isNotEmpty()) customQuote else quotes.random()
+        content.addView(overlayText("“$quote”", 15f, Color.WHITE).apply {
+            background = GradientDrawable().apply {
+                cornerRadius = dp(18).toFloat()
+                setColor(Color.rgb(25, 26, 48))
+            }
+            setPadding(dp(18), dp(18), dp(18), dp(18))
+        })
+        val streak = prefs.getInt("focus_streak_days", 0)
+        if (streak > 0) {
+            content.addView(overlayText("🔥 سلسلة التزامك: $streak يوم", 13f, Color.rgb(251, 191, 36), true))
+        }
+        val endTime = prefs.getLong("session_end_time", 0L)
+        val remaining = (endTime - System.currentTimeMillis()).coerceAtLeast(0L) / 1000L
+        val countdown = if (endTime > 0L) {
+            String.format(Locale.US, "%02d:%02d:%02d", remaining / 3600L, (remaining % 3600L) / 60L, remaining % 60L)
+        } else "الحظر حسب الجدول أو الحد اليومي"
+        content.addView(overlayText("الوقت المتبقي: $countdown", 14f, Color.rgb(215, 210, 234)))
+        val home = overlayButton("الرجوع للشاشة الرئيسية", Color.rgb(75, 63, 125)) {
+            removeBlockedOverlay()
+            val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            try { startActivity(intent) } catch (_: Exception) { }
+        }
+        content.addView(home, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(14) })
+        val challenge = overlayButton("🧮 تحدي فك الطوارئ (إنهاء الجلسة)", Color.rgb(75, 62, 35)) {
+            showOverlayChallenge()
+        }
+        content.addView(challenge, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(8) })
+        scroll.addView(content)
+        root.addView(scroll, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT
+        ))
+        return root
+    }
+
+    private fun replaceBlockedOverlayContent(view: View) {
+        val wm = blockedOverlayManager ?: return
+        val old = blockedOverlayView ?: return
+        val params = blockedOverlayParams ?: return
+        try {
+            wm.removeView(old)
+            wm.addView(view, params)
+            blockedOverlayView = view
+        } catch (_: Exception) {
+            removeBlockedOverlay()
+        }
+    }
+
+    private fun showOverlayChallenge() {
+        val a = kotlin.random.Random.nextInt(14, 29)
+        val b = kotlin.random.Random.nextInt(12, 24)
+        val c = kotlin.random.Random.nextInt(15, 65)
+        val expected = a * b + c
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(Color.rgb(9, 10, 24))
+            setPadding(dp(28), dp(36), dp(28), dp(36))
+        }
+        panel.addView(overlayText("🧮 تحدي فك الطوارئ", 22f, Color.rgb(196, 181, 253), true))
+        panel.addView(overlayText("حل المعادلة التالية بدقة لإنهاء الجلسة:\n($a × $b) + $c = ؟", 18f, Color.WHITE))
+        val input = EditText(this).apply {
+            hint = "اكتب الناتج هنا..."
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.GRAY)
+            gravity = Gravity.CENTER
+            setSingleLine(true)
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.rgb(29, 29, 52))
+                setStroke(dp(1), Color.rgb(144, 124, 219))
+            }
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+        }
+        panel.addView(input, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(18); bottomMargin = dp(14) })
+        panel.addView(overlayButton("تأكيد الإلغاء", Color.rgb(91, 72, 150)) {
+            if (input.text.toString().trim().toIntOrNull() == expected) {
+                getSharedPreferences("FocusGuardPrefs", Context.MODE_PRIVATE).edit()
+                    .putLong("session_end_time", 0L)
+                    .putLong("focus_phase_end_time", 0L)
+                    .putLong("pomodoro_break_end_time", 0L)
+                    .putLong("break_end_time", 0L)
+                    .putBoolean("session_counted_complete", true)
+                    .apply()
+                removeBlockedOverlay()
+                Toast.makeText(this, "تم حل التحدي وإنهاء الجلسة", Toast.LENGTH_SHORT).show()
+            } else {
+                input.error = "إجابة غير صحيحة، حاول مرة أخرى"
+            }
+        })
+        panel.addView(overlayButton("رجوع", Color.rgb(55, 53, 79)) {
+            val pkg = blockedOverlayPkg ?: return@overlayButton
+            replaceBlockedOverlayContent(buildBlockedOverlay(pkg, AppNameResolver.getAppLabel(this, pkg)))
+        })
+        replaceBlockedOverlayContent(panel)
+        input.requestFocus()
+    }
+
+    private fun removeBlockedOverlay() {
+        val view = blockedOverlayView ?: run {
+            blockedOverlayPkg = null
+            return
+        }
+        try { blockedOverlayManager?.removeView(view) } catch (_: Exception) { }
+        blockedOverlayView = null
+        blockedOverlayManager = null
+        blockedOverlayParams = null
+        blockedOverlayPkg = null
     }
 
     private fun updateFloatingTimer(prefs: android.content.SharedPreferences, now: Long) {
