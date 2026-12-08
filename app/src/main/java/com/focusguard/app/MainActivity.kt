@@ -1197,13 +1197,14 @@ class MainActivity : AppCompatActivity() {
 
         val now = System.currentTimeMillis()
         val pomodoroEnabled = prefs.getBoolean("pomodoro_enabled", false)
-        val selectedFocusMinutes = if (pomodoroEnabled) prefs.getInt("pomodoro_focus_minutes", minutes.toInt()).toLong().coerceIn(1L, 180L) else minutes
+        // The wheel is the source of truth: never silently replace the chosen duration.
+        val selectedFocusMinutes = minutes.coerceIn(1L, 600L)
         val focusMs = selectedFocusMinutes * 60L * 1000L
         val breaksDisabled = prefs.getBoolean("pomodoro_disable_breaks", false)
         val breakMinutes = prefs.getInt("pomodoro_short_break_minutes", 5).coerceIn(1, 60).toLong()
-        val autoBreak = prefs.getBoolean("pomodoro_auto_start_break", true)
-        val breakMs = if (pomodoroEnabled && !breaksDisabled && autoBreak) breakMinutes * 60L * 1000L else 0L
-        val totalEnd = now + focusMs + breakMs
+        // Keep the focus countdown equal to the selected minutes. A break must not
+        // be added to this timer's duration.
+        val totalEnd = now + focusMs
 
         prefs.edit()
             .putLong("session_start_time", now)
@@ -1300,15 +1301,15 @@ class MainActivity : AppCompatActivity() {
             mainTimerText.setTimerValue(mins.toInt(), secs.toInt(), editable = false)
 
             val totalMs = (endTime - startTime).coerceAtLeast(1L)
-            val progress = ((endTime - now).toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
-            radialDialView.progressFraction = progress
+            val elapsedFraction = ((now - startTime).toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
+            radialDialView.progressFraction = elapsedFraction
 
             btnPrimaryAction.text = s("راحة", "Break")
             btnSecondaryAction.text = s("إيقاف", "Stop")
         } else {
             val defaultMins = prefs.getLong("last_duration_minutes", 25L).coerceAtLeast(1L)
             mainTimerText.setTimerValue(defaultMins.toInt(), 0, editable = true)
-            radialDialView.progressFraction = 0.85f
+            radialDialView.progressFraction = 0f
             btnPrimaryAction.text = s("ابدأ", "Start")
             btnSecondaryAction.text = s("المدة", "Timer")
         }
@@ -1707,7 +1708,8 @@ private class RadialTimerDialView(context: Context) : View(context) {
             canvas.drawLine(x1, y1, x2, y2, tickPaint)
         }
 
-        val pointerRad = (-74.0) * PI / 180.0
+        // The hand starts at 12 o'clock and sweeps clockwise for the full selected duration.
+        val pointerRad = (-90.0 + 360.0 * progressFraction.toDouble()) * PI / 180.0
         val px = cx + ((outerR - 18f) * cos(pointerRad)).toFloat()
         val py = cy + ((outerR - 18f) * sin(pointerRad)).toFloat()
         canvas.drawLine(cx + 12f, cy - 18f, px, py, pointerPaint)
