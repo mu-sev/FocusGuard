@@ -302,6 +302,37 @@ class FocusBlockerService : Service() {
             .putString("last_streak_day", todayStr)
             .putLong(todayKey, todayMins)
             .apply()
+
+        // Continue with the next Pomodoro only when the user explicitly enabled it.
+        if (prefs.getBoolean("pomodoro_enabled", false) &&
+            prefs.getBoolean("pomodoro_auto_start_next", false)) {
+            val nextCycle = prefs.getInt("pomodoro_cycle_count", 0) + 1
+            val cyclesBeforeLong = prefs.getInt("pomodoro_cycles_before_long", 4).coerceIn(2, 12)
+            val isLongBreak = nextCycle % cyclesBeforeLong == 0
+            val focusMinutes = prefs.getInt("pomodoro_focus_minutes", 25).coerceIn(1, 180).toLong()
+            val breaksDisabled = prefs.getBoolean("pomodoro_disable_breaks", false)
+            val autoBreak = prefs.getBoolean("pomodoro_auto_start_break", true)
+            val breakMinutes = if (isLongBreak) {
+                prefs.getInt("pomodoro_long_break_minutes", 15)
+            } else {
+                prefs.getInt("pomodoro_short_break_minutes", 5)
+            }.coerceIn(1, 60).toLong()
+            val breakMs = if (breaksDisabled || !autoBreak) 0L else breakMinutes * 60_000L
+            val nextStart = nowMs
+            val nextFocusEnd = nextStart + focusMinutes * 60_000L
+            prefs.edit()
+                .putInt("pomodoro_cycle_count", nextCycle)
+                .putLong("session_start_time", nextStart)
+                .putLong("focus_phase_end_time", nextFocusEnd)
+                .putLong("pomodoro_break_end_time", if (breakMs > 0L) nextFocusEnd + breakMs else 0L)
+                .putLong("session_end_time", nextFocusEnd + breakMs)
+                .putLong("active_session_minutes", focusMinutes)
+                .putBoolean("session_counted_complete", false)
+                .putBoolean("two_min_alert_sent", false)
+                .putBoolean("pomodoro_break_notified", false)
+                .putLong("break_end_time", 0L)
+                .apply()
+        }
     }
 
     private fun isScheduleWindowActive(prefs: android.content.SharedPreferences): Boolean {
