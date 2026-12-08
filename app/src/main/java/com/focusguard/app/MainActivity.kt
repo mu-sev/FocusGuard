@@ -1339,7 +1339,6 @@ private class CrescentNightDrawable(
     override fun setColorFilter(colorFilter: ColorFilter?) = Unit
     @Deprecated("Deprecated in Java")
     override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
-    override fun getBounds(): Rect = super.getBounds()
 }
 
 /**
