@@ -1190,7 +1190,8 @@ class MainActivity : AppCompatActivity() {
         val focusMs = selectedFocusMinutes * 60L * 1000L
         val breaksDisabled = prefs.getBoolean("pomodoro_disable_breaks", false)
         val breakMinutes = prefs.getInt("pomodoro_short_break_minutes", 5).coerceIn(1, 60).toLong()
-        val breakMs = if (pomodoroEnabled && !breaksDisabled) breakMinutes * 60L * 1000L else 0L
+        val autoBreak = prefs.getBoolean("pomodoro_auto_start_break", true)
+        val breakMs = if (pomodoroEnabled && !breaksDisabled && autoBreak) breakMinutes * 60L * 1000L else 0L
         val totalEnd = now + focusMs + breakMs
 
         prefs.edit()
