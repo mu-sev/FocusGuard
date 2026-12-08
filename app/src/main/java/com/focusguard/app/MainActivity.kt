@@ -1,9 +1,8 @@
 package com.focusguard.app
 
 import android.Manifest
-import android.app.ActivityManager
-import android.app.AppOpsManager
 import android.app.AlertDialog
+import android.app.AppOpsManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -14,12 +13,14 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.CountDownTimer
+import android.os.PowerManager
 import android.os.Process
 import android.provider.Settings
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
 import android.view.Gravity
+import android.view.View
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
@@ -34,7 +35,6 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import java.text.SimpleDateFormat
 import java.util.Calendar
-import java.util.Date
 import java.util.Locale
 
 data class InstalledAppItem(
@@ -178,11 +178,10 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setBackgroundResource(R.drawable.bg_card)
             setPadding(24, 24, 24, 24)
-            val lp = LinearLayout.LayoutParams(
+            layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = 16 }
-            layoutParams = lp
         }
 
         timerText = TextView(this).apply {
@@ -211,11 +210,10 @@ class MainActivity : AppCompatActivity() {
             textSize = 13f
             setBackgroundResource(R.drawable.bg_app_row)
             setPadding(18, 14, 18, 14)
-            val lp = LinearLayout.LayoutParams(
+            layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = 10 }
-            layoutParams = lp
         }
         sessionCard.addView(goalInput)
 
@@ -227,43 +225,24 @@ class MainActivity : AppCompatActivity() {
             textSize = 13f
             setBackgroundResource(R.drawable.bg_app_row)
             setPadding(18, 14, 18, 14)
-            val lp = LinearLayout.LayoutParams(
+            layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = 14 }
-            layoutParams = lp
         }
         sessionCard.addView(customQuoteInput)
 
         val durationsRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            val lp = LinearLayout.LayoutParams(
+            layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = 10 }
-            layoutParams = lp
         }
 
-        fun makeDurBtn(label: String, mins: Long): Button {
-            return Button(this).apply {
-                text = label
-                setBackgroundResource(R.drawable.bg_btn_primary)
-                setTextColor(Color.WHITE)
-                typeface = Typeface.DEFAULT_BOLD
-                textSize = 13f
-                val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    marginEnd = 8
-                }
-                layoutParams = lp
-                setOnClickListener { startFocusSession(mins) }
-            }
-        }
-
-        btnStart25 = makeDurBtn("25 د", 25L)
-        btnStart50 = makeDurBtn("50 د", 50L)
-        btnStart90 = makeDurBtn("90 د", 90L).apply {
-            (layoutParams as LinearLayout.LayoutParams).marginEnd = 0
-        }
+        btnStart25 = createDurationButton("25 د", 25L, marginEndPx = 8)
+        btnStart50 = createDurationButton("50 د", 50L, marginEndPx = 8)
+        btnStart90 = createDurationButton("90 د", 90L, marginEndPx = 0)
 
         durationsRow.addView(btnStart25)
         durationsRow.addView(btnStart50)
@@ -272,11 +251,10 @@ class MainActivity : AppCompatActivity() {
 
         val secondaryActionsRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            val lp = LinearLayout.LayoutParams(
+            layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = 10 }
-            layoutParams = lp
         }
 
         btnCustomMinutes = Button(this).apply {
@@ -284,10 +262,9 @@ class MainActivity : AppCompatActivity() {
             setBackgroundResource(R.drawable.bg_btn_secondary)
             setTextColor(Color.WHITE)
             textSize = 12f
-            val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                 marginEnd = 8
             }
-            layoutParams = lp
             setOnClickListener { showCustomDurationDialog() }
         }
 
@@ -296,8 +273,7 @@ class MainActivity : AppCompatActivity() {
             setBackgroundResource(R.drawable.bg_btn_secondary)
             setTextColor(Color.parseColor("#4ADE80"))
             textSize = 12f
-            val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            layoutParams = lp
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             setOnClickListener { startBreakMinutes(5L) }
         }
 
@@ -321,11 +297,10 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setBackgroundResource(R.drawable.bg_card)
             setPadding(22, 20, 22, 20)
-            val lp = LinearLayout.LayoutParams(
+            layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = 16 }
-            layoutParams = lp
         }
 
         val pomEnabled = prefs.getBoolean("pomodoro_enabled", false)
@@ -334,11 +309,10 @@ class MainActivity : AppCompatActivity() {
             setBackgroundResource(R.drawable.bg_btn_secondary)
             setTextColor(if (pomEnabled) Color.parseColor("#4ADE80") else Color.WHITE)
             textSize = 13f
-            val lp = LinearLayout.LayoutParams(
+            layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = 14 }
-            layoutParams = lp
             setOnClickListener {
                 val next = !prefs.getBoolean("pomodoro_enabled", false)
                 prefs.edit().putBoolean("pomodoro_enabled", next).apply()
@@ -357,11 +331,10 @@ class MainActivity : AppCompatActivity() {
             setBackgroundResource(R.drawable.bg_btn_secondary)
             setTextColor(if (schedEnabled) Color.parseColor("#4ADE80") else Color.WHITE)
             textSize = 13f
-            val lp = LinearLayout.LayoutParams(
+            layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = 8 }
-            layoutParams = lp
             setOnClickListener {
                 val next = !prefs.getBoolean("schedule_enabled", false)
                 prefs.edit().putBoolean("schedule_enabled", next).apply()
@@ -401,16 +374,15 @@ class MainActivity : AppCompatActivity() {
         for ((token, label) in dayTokensOrdered) {
             val cb = CheckBox(this).apply {
                 text = label
-                isChecked = savedDays.contains(token)
+                this.isChecked = savedDays.contains(token)
                 setTextColor(Color.WHITE)
                 textSize = 12f
                 setBackgroundResource(R.drawable.bg_chip)
                 setPadding(12, 8, 16, 8)
-                val lp = LinearLayout.LayoutParams(
+                layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply { marginEnd = 8 }
-                layoutParams = lp
                 setOnCheckedChangeListener { _, checked ->
                     val current = (prefs.getStringSet("schedule_days", setOf("1", "2", "3", "4", "5", "6", "7"))
                         ?: setOf("1", "2", "3", "4", "5", "6", "7")).toMutableSet()
@@ -430,21 +402,19 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setBackgroundResource(R.drawable.bg_card)
             setPadding(22, 20, 22, 20)
-            val lp = LinearLayout.LayoutParams(
+            layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = 16 }
-            layoutParams = lp
         }
 
         val statsHeaderRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            val lp = LinearLayout.LayoutParams(
+            layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = 10 }
-            layoutParams = lp
         }
 
         val statsTitle = TextView(this).apply {
@@ -480,11 +450,10 @@ class MainActivity : AppCompatActivity() {
         statsSummaryText = TextView(this).apply {
             textSize = 13f
             setTextColor(Color.parseColor("#CBD5E1"))
-            val lp = LinearLayout.LayoutParams(
+            layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = 14 }
-            layoutParams = lp
         }
         statsCard.addView(statsSummaryText)
 
@@ -500,11 +469,10 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setBackgroundResource(R.drawable.bg_card)
             setPadding(22, 20, 22, 20)
-            val lp = LinearLayout.LayoutParams(
+            layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = 16 }
-            layoutParams = lp
         }
 
         val permTitle = TextView(this).apply {
@@ -512,11 +480,10 @@ class MainActivity : AppCompatActivity() {
             textSize = 15f
             setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD
-            val lp = LinearLayout.LayoutParams(
+            layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = 10 }
-            layoutParams = lp
         }
         permCard.addView(permTitle)
 
@@ -565,8 +532,8 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.parseColor("#93C5FD"))
             textSize = 12f
             setOnClickListener {
-                val visible = privacyNoteText.visibility == LinearLayout.VISIBLE
-                privacyNoteText.visibility = if (visible) LinearLayout.GONE else LinearLayout.VISIBLE
+                privacyNoteText.visibility =
+                    if (privacyNoteText.visibility == View.VISIBLE) View.GONE else View.VISIBLE
             }
         }
         permCard.addView(btnTogglePrivacy)
@@ -576,7 +543,7 @@ class MainActivity : AppCompatActivity() {
             textSize = 12f
             setTextColor(Color.parseColor("#CBD5E1"))
             setPadding(6, 12, 6, 4)
-            visibility = LinearLayout.GONE
+            visibility = View.GONE
         }
         permCard.addView(privacyNoteText)
 
@@ -586,11 +553,10 @@ class MainActivity : AppCompatActivity() {
         val appsHeader = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            val lp = LinearLayout.LayoutParams(
+            layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = 8 }
-            layoutParams = lp
         }
 
         val appsTitle = TextView(this).apply {
@@ -613,11 +579,10 @@ class MainActivity : AppCompatActivity() {
 
         val filterRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            val lp = LinearLayout.LayoutParams(
+            layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = 10 }
-            layoutParams = lp
         }
 
         val btnAllApps = Button(this).apply {
@@ -625,10 +590,9 @@ class MainActivity : AppCompatActivity() {
             setBackgroundResource(R.drawable.bg_chip)
             setTextColor(Color.WHITE)
             textSize = 12f
-            val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                 marginEnd = 8
             }
-            layoutParams = lp
             setOnClickListener {
                 showOnlyBlocked = false
                 renderAppsList(searchInput.text?.toString().orEmpty())
@@ -640,8 +604,7 @@ class MainActivity : AppCompatActivity() {
             setBackgroundResource(R.drawable.bg_chip)
             setTextColor(Color.parseColor("#FCA5A5"))
             textSize = 12f
-            val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            layoutParams = lp
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             setOnClickListener {
                 showOnlyBlocked = true
                 renderAppsList(searchInput.text?.toString().orEmpty())
@@ -659,11 +622,10 @@ class MainActivity : AppCompatActivity() {
             textSize = 14f
             setBackgroundResource(R.drawable.bg_app_row)
             setPadding(20, 16, 20, 16)
-            val lp = LinearLayout.LayoutParams(
+            layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = 12 }
-            layoutParams = lp
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
@@ -680,6 +642,20 @@ class MainActivity : AppCompatActivity() {
         mainCol.addView(appsListContainer)
 
         setContentView(rootScroll)
+    }
+
+    private fun createDurationButton(label: String, mins: Long, marginEndPx: Int): Button {
+        return Button(this).apply {
+            text = label
+            setBackgroundResource(R.drawable.bg_btn_primary)
+            setTextColor(Color.WHITE)
+            typeface = Typeface.DEFAULT_BOLD
+            textSize = 13f
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = marginEndPx
+            }
+            setOnClickListener { startFocusSession(mins) }
+        }
     }
 
     private fun saveGoalAndQuote() {
@@ -887,7 +863,7 @@ class MainActivity : AppCompatActivity() {
             val h = remSec / 3600L
             val m = (remSec % 3600L) / 60L
             val s = remSec % 60L
-            timerText.text = String.format("%02d:%02d:%02d", h, m, s)
+            timerText.text = String.format(Locale.US, "%02d:%02d:%02d", h, m, s)
 
             if (breakEnd > now) {
                 val bRem = ((breakEnd - now) / 1000L).coerceAtLeast(1L)
@@ -954,11 +930,10 @@ class MainActivity : AppCompatActivity() {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                val lp = LinearLayout.LayoutParams(
+                layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply { bottomMargin = 6 }
-                layoutParams = lp
             }
 
             val dayTv = TextView(this).apply {
@@ -971,17 +946,24 @@ class MainActivity : AppCompatActivity() {
             val track = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 setBackgroundResource(R.drawable.bg_app_row)
-                val lp = LinearLayout.LayoutParams(0, 18, 1f).apply { marginEnd = 8 }
-                layoutParams = lp
+                layoutParams = LinearLayout.LayoutParams(0, 18, 1f).apply { marginEnd = 8 }
             }
 
             val ratio = (mins.toFloat() / maxMins.toFloat()).coerceIn(0f, 1f)
             val bar = LinearLayout(this).apply {
                 setBackgroundColor(if (mins > 0L) Color.parseColor("#EF4444") else Color.TRANSPARENT)
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, ratio.coerceAtLeast(0.01f))
+                layoutParams = LinearLayout.LayoutParams(
+                    0,
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    ratio.coerceAtLeast(0.01f)
+                )
             }
             val spacer = LinearLayout(this).apply {
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, (1f - ratio).coerceAtLeast(0.01f))
+                layoutParams = LinearLayout.LayoutParams(
+                    0,
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    (1f - ratio).coerceAtLeast(0.01f)
+                )
             }
             if (mins > 0L) {
                 track.addView(bar)
@@ -1050,7 +1032,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun isIgnoringBatteryOptimizations(): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
-        val pm = getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager ?: return false
+        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return false
         return pm.isIgnoringBatteryOptimizations(packageName)
     }
 
@@ -1092,7 +1074,9 @@ class MainActivity : AppCompatActivity() {
             val matchesQuery = q.isEmpty() ||
                 item.appName.lowercase(Locale.getDefault()).contains(q) ||
                 item.packageName.lowercase(Locale.getDefault()).contains(q)
-            val matchesFilter = !showOnlyBlocked || selectedPackages.contains(item.packageName) || (quotas[item.packageName] ?: 0) > 0
+            val matchesFilter = !showOnlyBlocked ||
+                selectedPackages.contains(item.packageName) ||
+                (quotas[item.packageName] ?: 0) > 0
             matchesQuery && matchesFilter
         }
 
@@ -1109,20 +1093,19 @@ class MainActivity : AppCompatActivity() {
         }
 
         for (item in filtered) {
-            val isChecked = selectedPackages.contains(item.packageName)
+            val itemBlocked = selectedPackages.contains(item.packageName)
             val quotaMins = quotas[item.packageName] ?: 0
             val usedMins = (usedMinsMap[item.packageName] ?: 0L) / 60_000L
 
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setBackgroundResource(if (isChecked) R.drawable.bg_app_row_blocked else R.drawable.bg_app_row)
+                setBackgroundResource(if (itemBlocked) R.drawable.bg_app_row_blocked else R.drawable.bg_app_row)
                 setPadding(16, 12, 16, 12)
-                val lp = LinearLayout.LayoutParams(
+                layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply { bottomMargin = 8 }
-                layoutParams = lp
             }
 
             val iconIv = ImageView(this).apply {
@@ -1162,16 +1145,15 @@ class MainActivity : AppCompatActivity() {
                 setBackgroundResource(R.drawable.bg_chip)
                 setTextColor(if (quotaMins > 0) Color.parseColor("#FBBF24") else Color.parseColor("#94A3B8"))
                 textSize = 11f
-                val lp = LinearLayout.LayoutParams(
+                layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply { marginEnd = 8 }
-                layoutParams = lp
                 setOnClickListener { showAppQuotaDialog(item, quotaMins) }
             }
 
             val cb = CheckBox(this).apply {
-                isChecked = isChecked
+                this.isChecked = itemBlocked
                 setOnCheckedChangeListener { _, checked ->
                     if (checked) {
                         selectedPackages.add(item.packageName)
