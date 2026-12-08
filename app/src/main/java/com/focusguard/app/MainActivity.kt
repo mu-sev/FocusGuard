@@ -1241,7 +1241,7 @@ class MainActivity : AppCompatActivity() {
         }
         val customInput = EditText(this).apply {
             inputType = InputType.TYPE_CLASS_NUMBER
-            singleLine = true
+            setSingleLine(true)
             textSize = 16f
             setTextColor(Color.WHITE)
             setHintTextColor(Color.parseColor("#77758F"))
