@@ -14,6 +14,13 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.graphics.PixelFormat
+import android.provider.Settings
+import android.view.Gravity
+import android.view.WindowManager
+import android.widget.TextView
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import androidx.core.app.NotificationCompat
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -27,6 +34,8 @@ class FocusBlockerService : Service() {
     private var lastTickTimeMs = 0L
     private var lastBlockedPkg: String? = null
     private var lastBlockedAtMs: Long = 0L
+    private var floatingTimerView: TextView? = null
+    private var floatingWindowManager: WindowManager? = null
 
     companion object {
         const val CHANNEL_ID = "focus_guard_channel"
@@ -69,6 +78,7 @@ class FocusBlockerService : Service() {
     override fun onDestroy() {
         isRunning = false
         handler.removeCallbacks(monitorRunnable)
+        removeFloatingTimer()
         super.onDestroy()
     }
 
@@ -159,6 +169,7 @@ class FocusBlockerService : Service() {
     private fun checkForegroundAndEnforce() {
         val prefs = getSharedPreferences("FocusGuardPrefs", Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
+        updateFloatingTimer(prefs, now)
         val deltaMs = if (lastTickTimeMs > 0L && now > lastTickTimeMs) {
             (now - lastTickTimeMs).coerceAtMost(10_000L)
         } else {
@@ -264,6 +275,58 @@ class FocusBlockerService : Service() {
             putExtra("blocked_app_name", appLabel)
         }
         startActivity(blockIntent)
+    }
+
+    private fun updateFloatingTimer(prefs: android.content.SharedPreferences, now: Long) {
+        val enabled = prefs.getBoolean("floating_timer_enabled", false)
+        val endTime = prefs.getLong("session_end_time", 0L)
+        if (!enabled || endTime <= now || !Settings.canDrawOverlays(this)) {
+            removeFloatingTimer()
+            return
+        }
+        val remaining = ((endTime - now) / 1000L).coerceAtLeast(0L)
+        val minutes = remaining / 60L
+        val seconds = remaining % 60L
+        val label = String.format(Locale.US, "FocusGuard  %02d:%02d", minutes, seconds)
+        if (floatingTimerView == null) {
+            try {
+                val view = TextView(this).apply {
+                    setTextColor(Color.WHITE)
+                    textSize = 14f
+                    setPadding(18, 10, 18, 10)
+                    background = GradientDrawable().apply {
+                        cornerRadius = 28f
+                        setColor(Color.rgb(23, 25, 54))
+                        setStroke(2, Color.rgb(167, 175, 224))
+                    }
+                }
+                val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+                val params = WindowManager.LayoutParams(
+                    WindowManager.LayoutParams.WRAP_CONTENT,
+                    WindowManager.LayoutParams.WRAP_CONTENT,
+                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                    PixelFormat.TRANSLUCENT
+                ).apply {
+                    gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                    y = 72
+                }
+                wm.addView(view, params)
+                floatingWindowManager = wm
+                floatingTimerView = view
+            } catch (_: Exception) {
+                removeFloatingTimer()
+                return
+            }
+        }
+        floatingTimerView?.text = label
+    }
+
+    private fun removeFloatingTimer() {
+        val view = floatingTimerView ?: return
+        try { floatingWindowManager?.removeView(view) } catch (_: Exception) {}
+        floatingTimerView = null
+        floatingWindowManager = null
     }
 
     private fun recordCompletedSession(prefs: android.content.SharedPreferences, nowMs: Long) {
