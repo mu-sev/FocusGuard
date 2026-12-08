@@ -6,9 +6,16 @@ import android.app.AppOpsManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -21,10 +28,11 @@ import android.text.InputType
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
-import android.widget.HorizontalScrollView
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -33,9 +41,13 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import java.text.SimpleDateFormat
+import androidx.core.view.GravityCompat
+import androidx.drawerlayout.widget.DrawerLayout
 import java.util.Calendar
 import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 data class InstalledAppItem(
     val appName: String,
@@ -49,66 +61,60 @@ class MainActivity : AppCompatActivity() {
         getSharedPreferences("FocusGuardPrefs", Context.MODE_PRIVATE)
     }
 
-    private lateinit var statusBadge: TextView
-    private lateinit var timerText: TextView
-    private lateinit var phaseSubText: TextView
-    private lateinit var sessionCard: LinearLayout
-    private lateinit var statsSummaryText: TextView
-    private lateinit var weeklyChartContainer: LinearLayout
-    private lateinit var appsListContainer: LinearLayout
-    private lateinit var searchInput: EditText
-    private lateinit var selectedCountText: TextView
-    private lateinit var permUsageStatus: TextView
-    private lateinit var permOverlayStatus: TextView
-    private lateinit var permBatteryStatus: TextView
-    private lateinit var goalInput: EditText
-    private lateinit var customQuoteInput: EditText
-    private lateinit var btnStart25: Button
-    private lateinit var btnStart50: Button
-    private lateinit var btnStart90: Button
-    private lateinit var btnCustomMinutes: Button
-    private lateinit var btnBreak5: Button
-    private lateinit var btnStopSession: Button
-    private lateinit var btnToggleSchedule: Button
-    private lateinit var scheduleWindowText: TextView
-    private lateinit var btnTogglePomodoro: Button
-    private lateinit var btnTogglePrivacy: Button
-    private lateinit var privacyNoteText: TextView
+    private lateinit var drawerLayout: DrawerLayout
+    private lateinit var drawerContentContainer: LinearLayout
+
+    // عناصر الشاشة الرئيسية المشابهة للصورة
+    private lateinit var btnOpenDrawer: TextView
+    private lateinit var taskPillText: TextView
+    private lateinit var radialDialView: RadialTimerDialView
+    private lateinit var mainTimerText: TextView
+    private lateinit var btnAddMinute: Button
+    private lateinit var btnPrimaryAction: Button
+    private lateinit var btnSecondaryAction: Button
+    private lateinit var bottomBarRow: LinearLayout
+
+    // مراجع عناصر القائمة الجانبية عند فتحها
+    private var appsListContainer: LinearLayout? = null
+    private var selectedCountTv: TextView? = null
+    private var usagePermTv: TextView? = null
+    private var overlayPermTv: TextView? = null
+    private var batteryPermTv: TextView? = null
 
     private var allApps: List<InstalledAppItem> = emptyList()
     private val selectedPackages = mutableSetOf<String>()
     private var uiTimer: CountDownTimer? = null
-    private var showOnlyBlocked = false
+    private var drawerSection = "apps" // "apps" أو "settings"
+    private var showOnlyBlockedInDrawer = false
+    private var currentSearchQuery = ""
 
-    private val dayTokensOrdered = listOf(
-        Calendar.SATURDAY.toString() to "سبت",
-        Calendar.SUNDAY.toString() to "أحد",
-        Calendar.MONDAY.toString() to "إثنين",
-        Calendar.TUESDAY.toString() to "ثلاثاء",
-        Calendar.WEDNESDAY.toString() to "أربعاء",
-        Calendar.THURSDAY.toString() to "خميس",
-        Calendar.FRIDAY.toString() to "جمعة"
-    )
+    private val isEnglish: Boolean
+        get() = (prefs.getString("app_lang", "ar") ?: "ar") == "en"
+
+    private fun s(ar: String, en: String): String = if (isEnglish) en else ar
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         selectedPackages.addAll(prefs.getStringSet("blocked_packages", emptySet()) ?: emptySet())
         requestNotificationPermissionIfNeeded()
-        buildUi()
+        buildScreen()
         loadInstalledApps()
-        renderAppsList(searchInput.text?.toString().orEmpty())
-        refreshPermissionStatuses()
-        refreshStatsAndChart()
+        applyLanguageToHomeUi()
+        refreshPermissionTexts()
+        updateTimerAndDialUi()
         startUiTicker()
     }
 
     override fun onResume() {
         super.onResume()
-        refreshPermissionStatuses()
-        refreshStatsAndChart()
-        renderAppsList(searchInput.text?.toString().orEmpty())
-        updateTimerUi()
+        refreshPermissionTexts()
+        updateTimerAndDialUi()
+        if (drawerLayout.isDrawerOpen(GravityCompat.START)) {
+            if (drawerSection == "apps") {
+                renderDrawerAppsList(currentSearchQuery)
+            }
+        }
     }
 
     override fun onDestroy() {
@@ -130,629 +136,896 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun buildUi() {
-        val rootScroll = ScrollView(this).apply {
-            setBackgroundColor(Color.parseColor("#07080B"))
-            isFillViewport = true
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun buildScreen() {
+        drawerLayout = DrawerLayout(this).apply {
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            setScrimColor(Color.parseColor("#99000000"))
         }
 
-        val mainCol = LinearLayout(this).apply {
+        // 1. الشاشة الرئيسية: مشهد جبلي ليلي هادئ + مؤقت دائري + أزرار تحكم فقط
+        val homeRoot = FrameLayout(this).apply {
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+
+        val bgCanvas = MountainNightBackdropView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+        homeRoot.addView(bgCanvas)
+
+        val foregroundCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(24, 28, 24, 48)
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(20), dp(22), dp(20), dp(18))
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
         }
-        rootScroll.addView(mainCol)
 
+        // شريط علوي بسيط جداً: زر القائمة الجانبية على اليسار ونقاط خيارات مدة سريعة على اليمين
+        val topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        btnOpenDrawer = TextView(this).apply {
+            text = "☰"
+            textSize = 22f
+            setTextColor(Color.parseColor("#E2E8F0"))
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            setOnClickListener {
+                openDrawerWithSection(drawerSection)
+            }
+        }
+
+        val spacerTop = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
+        }
+
+        val quickDurationDots = TextView(this).apply {
+            text = "•••"
+            textSize = 18f
+            setTextColor(Color.parseColor("#CBD5E1"))
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            setOnClickListener { showQuickSessionDialog() }
+        }
+
+        topBar.addView(btnOpenDrawer)
+        topBar.addView(spacerTop)
+        topBar.addView(quickDurationDots)
+        foregroundCol.addView(topBar)
+
+        // كبسولة اختيار المهمة / الهدف في الأعلى مثل "Select a task..."
+        taskPillText = TextView(this).apply {
+            textSize = 14f
+            setTextColor(Color.parseColor("#E2E8F0"))
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                cornerRadius = dp(24).toFloat()
+                setColor(Color.parseColor("#5559668A"))
+                setStroke(dp(1), Color.parseColor("#44FFFFFF"))
+            }
+            setPadding(dp(24), dp(10), dp(24), dp(10))
+            val lp = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            lp.topMargin = dp(10)
+            layoutParams = lp
+            setOnClickListener { showTaskDialog() }
+        }
+        foregroundCol.addView(taskPillText)
+
+        // منطقة المؤقت الدائري الأوسط
+        val centerDialBox = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
+        }
+
+        radialDialView = RadialTimerDialView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                dp(290),
+                dp(290),
+                Gravity.CENTER
+            )
+        }
+        centerDialBox.addView(radialDialView)
+
+        val centerStack = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER
+            )
+        }
+
+        mainTimerText = TextView(this).apply {
+            text = "25:00"
+            textSize = 44f
+            setTextColor(Color.WHITE)
+            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+            gravity = Gravity.CENTER
+        }
+        centerStack.addView(mainTimerText)
+
+        btnAddMinute = Button(this).apply {
+            textSize = 13f
+            setTextColor(Color.parseColor("#1E2230"))
+            typeface = Typeface.DEFAULT_BOLD
+            background = GradientDrawable().apply {
+                cornerRadius = dp(22).toFloat()
+                setColor(Color.parseColor("#EEF2FF"))
+            }
+            setPadding(dp(22), dp(6), dp(22), dp(6))
+            val lp = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                dp(38)
+            )
+            lp.topMargin = dp(12)
+            layoutParams = lp
+            setOnClickListener { addOneMinute() }
+        }
+        centerStack.addView(btnAddMinute)
+
+        centerDialBox.addView(centerStack)
+        foregroundCol.addView(centerDialBox)
+
+        // أزرار التحكم الأساسية (بيضاء ممتلئة + شفافة بإطار مثل Continue / Stop)
+        val mainActionRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            val lp = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            lp.bottomMargin = dp(24)
+            layoutParams = lp
+        }
+
+        btnPrimaryAction = Button(this).apply {
+            textSize = 15f
+            setTextColor(Color.parseColor("#1B1E2B"))
+            typeface = Typeface.DEFAULT_BOLD
+            background = GradientDrawable().apply {
+                cornerRadius = dp(26).toFloat()
+                setColor(Color.WHITE)
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(145), dp(48)).apply {
+                marginEnd = dp(14)
+            }
+            setOnClickListener { handlePrimaryAction() }
+        }
+
+        btnSecondaryAction = Button(this).apply {
+            textSize = 15f
+            setTextColor(Color.WHITE)
+            typeface = Typeface.DEFAULT_BOLD
+            background = GradientDrawable().apply {
+                cornerRadius = dp(26).toFloat()
+                setColor(Color.parseColor("#331E2436"))
+                setStroke(dp(1), Color.parseColor("#99FFFFFF"))
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(145), dp(48))
+            setOnClickListener { handleSecondaryAction() }
+        }
+
+        mainActionRow.addView(btnPrimaryAction)
+        mainActionRow.addView(btnSecondaryAction)
+        foregroundCol.addView(mainActionRow)
+
+        // شريط سفلي بسيط بـ 4 أيقونات صغيرة فقط
+        bottomBarRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+        foregroundCol.addView(bottomBarRow)
+
+        homeRoot.addView(foregroundCol)
+        drawerLayout.addView(homeRoot)
+
+        // 2. القائمة الجانبية (تحتوي على التطبيقات + الإعدادات + اللغة + الأذونات)
+        val drawerPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#111522"))
+            setPadding(dp(18), dp(24), dp(18), dp(24))
+            val lp = DrawerLayout.LayoutParams(
+                dp(310).coerceAtMost(resources.displayMetrics.widthPixels - dp(40)),
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                GravityCompat.START
+            )
+            layoutParams = lp
+        }
+
+        val drawerHeader = TextView(this).apply {
+            text = "FocusGuard"
+            textSize = 20f
+            setTextColor(Color.WHITE)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 0, 0, dp(14))
+        }
+        drawerPanel.addView(drawerHeader)
+
+        // تبويبات القائمة الجانبية: التطبيقات | الإعدادات
+        val tabsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(14) }
+        }
+
+        val tabAppsBtn = Button(this).apply {
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.parseColor("#252C42"))
+            }
+            layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f).apply {
+                marginEnd = dp(6)
+            }
+            setOnClickListener {
+                drawerSection = "apps"
+                renderDrawerContent()
+            }
+        }
+
+        val tabSettingsBtn = Button(this).apply {
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.parseColor("#252C42"))
+            }
+            layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f).apply {
+                marginStart = dp(6)
+            }
+            setOnClickListener {
+                drawerSection = "settings"
+                renderDrawerContent()
+            }
+        }
+
+        tabsRow.addView(tabAppsBtn)
+        tabsRow.addView(tabSettingsBtn)
+        drawerPanel.addView(tabsRow)
+
+        drawerContentContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
+        }
+        drawerPanel.addView(drawerContentContainer)
+
+        drawerLayout.addView(drawerPanel)
+        setContentView(drawerLayout)
+
+        // تحديث عناوين التبويبين بعد الإنشاء
+        tabAppsBtn.tag = "apps"
+        tabSettingsBtn.tag = "settings"
+        refreshDrawerTabLabels(tabAppsBtn, tabSettingsBtn)
+    }
+
+    private fun refreshDrawerTabLabels(tabAppsBtn: Button, tabSettingsBtn: Button) {
+        tabAppsBtn.text = s("التطبيقات", "Apps")
+        tabSettingsBtn.text = s("الإعدادات", "Settings")
+    }
+
+    private fun openDrawerWithSection(section: String) {
+        drawerSection = section
+        renderDrawerContent()
+        drawerLayout.openDrawer(GravityCompat.START)
+    }
+
+    private fun renderDrawerContent() {
+        drawerContentContainer.removeAllViews()
+        if (drawerSection == "apps") {
+            buildAppsDrawerView()
+        } else {
+            buildSettingsDrawerView()
+        }
+    }
+
+    private fun buildAppsDrawerView() {
         val headerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
         }
+
         val titleTv = TextView(this).apply {
-            text = "🛡️ FocusGuard v9.0"
-            textSize = 24f
+            text = s("التطبيقات المحظورة والحد", "Blocked Apps & Quotas")
+            textSize = 14f
             setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
-        statusBadge = TextView(this).apply {
-            text = "جاهز"
+
+        selectedCountTv = TextView(this).apply {
+            text = "${s("محدد", "Selected")}: ${selectedPackages.size}"
             textSize = 12f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#94A3B8"))
-            setBackgroundResource(R.drawable.bg_chip)
-            setPadding(16, 8, 16, 8)
+            setTextColor(Color.parseColor("#F87171"))
         }
+
         headerRow.addView(titleTv)
-        headerRow.addView(statusBadge)
-        mainCol.addView(headerRow)
+        headerRow.addView(selectedCountTv)
+        drawerContentContainer.addView(headerRow)
 
-        val subTv = TextView(this).apply {
-            text = "تحكم ذكي في وقت التركيز • حدود يومية • ويدجت • سلسلة التزام"
-            textSize = 13f
-            setTextColor(Color.parseColor("#94A3B8"))
-            setPadding(0, 4, 0, 18)
-        }
-        mainCol.addView(subTv)
-
-        // بطاقة المؤقت والجلسة
-        sessionCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundResource(R.drawable.bg_card)
-            setPadding(24, 24, 24, 24)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = 16 }
-        }
-
-        timerText = TextView(this).apply {
-            text = "00:00:00"
-            textSize = 40f
-            setTextColor(Color.WHITE)
-            typeface = Typeface.MONOSPACE
-            gravity = Gravity.CENTER
-        }
-        sessionCard.addView(timerText)
-
-        phaseSubText = TextView(this).apply {
-            text = "لا توجد جلسة تركيز نشطة الآن"
-            textSize = 13f
-            setTextColor(Color.parseColor("#94A3B8"))
-            gravity = Gravity.CENTER
-            setPadding(0, 4, 0, 16)
-        }
-        sessionCard.addView(phaseSubText)
-
-        goalInput = EditText(this).apply {
-            hint = "🎯 هدف هذه الجلسة (مثال: حل 20 مسألة فيزياء)"
-            setText(prefs.getString("current_session_goal", ""))
-            setTextColor(Color.WHITE)
-            setHintTextColor(Color.parseColor("#64748B"))
-            textSize = 13f
-            setBackgroundResource(R.drawable.bg_app_row)
-            setPadding(18, 14, 18, 14)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = 10 }
-        }
-        sessionCard.addView(goalInput)
-
-        customQuoteInput = EditText(this).apply {
-            hint = "💬 رسالة تحفيز مخصصة عند الحظر (اختياري)"
-            setText(prefs.getString("custom_block_message", ""))
-            setTextColor(Color.WHITE)
-            setHintTextColor(Color.parseColor("#64748B"))
-            textSize = 13f
-            setBackgroundResource(R.drawable.bg_app_row)
-            setPadding(18, 14, 18, 14)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = 14 }
-        }
-        sessionCard.addView(customQuoteInput)
-
-        val durationsRow = LinearLayout(this).apply {
+        val filterRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = 10 }
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
         }
 
-        btnStart25 = createDurationButton("25 د", 25L, marginEndPx = 8)
-        btnStart50 = createDurationButton("50 د", 50L, marginEndPx = 8)
-        btnStart90 = createDurationButton("90 د", 90L, marginEndPx = 0)
-
-        durationsRow.addView(btnStart25)
-        durationsRow.addView(btnStart50)
-        durationsRow.addView(btnStart90)
-        sessionCard.addView(durationsRow)
-
-        val secondaryActionsRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = 10 }
-        }
-
-        btnCustomMinutes = Button(this).apply {
-            text = "⏱️ مدة مخصصة"
-            setBackgroundResource(R.drawable.bg_btn_secondary)
+        val allBtn = Button(this).apply {
+            text = s("الكل", "All")
+            textSize = 11f
             setTextColor(Color.WHITE)
-            textSize = 12f
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = 8
+            background = GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat()
+                setColor(if (!showOnlyBlockedInDrawer) Color.parseColor("#3B4666") else Color.parseColor("#1B2133"))
             }
-            setOnClickListener { showCustomDurationDialog() }
+            layoutParams = LinearLayout.LayoutParams(0, dp(34), 1f).apply { marginEnd = dp(6) }
+            setOnClickListener {
+                showOnlyBlockedInDrawer = false
+                renderDrawerContent()
+            }
         }
 
-        btnBreak5 = Button(this).apply {
-            text = "☕ راحة 5 د"
-            setBackgroundResource(R.drawable.bg_btn_secondary)
-            setTextColor(Color.parseColor("#4ADE80"))
-            textSize = 12f
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            setOnClickListener { startBreakMinutes(5L) }
-        }
-
-        secondaryActionsRow.addView(btnCustomMinutes)
-        secondaryActionsRow.addView(btnBreak5)
-        sessionCard.addView(secondaryActionsRow)
-
-        btnStopSession = Button(this).apply {
-            text = "إيقاف الجلسة الحالية"
-            setBackgroundResource(R.drawable.bg_btn_secondary)
+        val blockedBtn = Button(this).apply {
+            text = s("المحظورة", "Blocked")
+            textSize = 11f
             setTextColor(Color.parseColor("#FCA5A5"))
-            textSize = 13f
-            setOnClickListener { stopSession() }
+            background = GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat()
+                setColor(if (showOnlyBlockedInDrawer) Color.parseColor("#3B4666") else Color.parseColor("#1B2133"))
+            }
+            layoutParams = LinearLayout.LayoutParams(0, dp(34), 1f)
+            setOnClickListener {
+                showOnlyBlockedInDrawer = true
+                renderDrawerContent()
+            }
         }
-        sessionCard.addView(btnStopSession)
 
-        mainCol.addView(sessionCard)
+        filterRow.addView(allBtn)
+        filterRow.addView(blockedBtn)
+        drawerContentContainer.addView(filterRow)
 
-        // بطاقة بومودورو والجدول التلقائي وأيام الأسبوع
-        val scheduleCard = LinearLayout(this).apply {
+        val searchBox = EditText(this).apply {
+            hint = s("بحث...", "Search...")
+            setText(currentSearchQuery)
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.parseColor("#64748B"))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.parseColor("#191F30"))
+                setStroke(dp(1), Color.parseColor("#2B3552"))
+            }
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    currentSearchQuery = s?.toString().orEmpty()
+                    renderDrawerAppsList(currentSearchQuery)
+                }
+                override fun afterTextChanged(s: Editable?) = Unit
+            })
+        }
+        drawerContentContainer.addView(searchBox)
+
+        val listScroll = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
+        }
+
+        appsListContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundResource(R.drawable.bg_card)
-            setPadding(22, 20, 22, 20)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = 16 }
+        }
+        listScroll.addView(appsListContainer)
+        drawerContentContainer.addView(listScroll)
+
+        renderDrawerAppsList(currentSearchQuery)
+    }
+
+    private fun renderDrawerAppsList(query: String) {
+        val container = appsListContainer ?: return
+        container.removeAllViews()
+        selectedCountTv?.text = "${s("محدد", "Selected")}: ${selectedPackages.size}"
+
+        val q = query.trim().lowercase(Locale.getDefault())
+        val quotas = QuotaManager.getQuotasMap(this)
+        val usedMsMap = QuotaManager.getTodayUsedMsMap(this)
+
+        val filtered = allApps.filter { item ->
+            val matchQ = q.isEmpty() ||
+                item.appName.lowercase(Locale.getDefault()).contains(q) ||
+                item.packageName.lowercase(Locale.getDefault()).contains(q)
+            val matchF = !showOnlyBlockedInDrawer ||
+                selectedPackages.contains(item.packageName) ||
+                (quotas[item.packageName] ?: 0) > 0
+            matchQ && matchF
         }
 
-        val pomEnabled = prefs.getBoolean("pomodoro_enabled", false)
-        btnTogglePomodoro = Button(this).apply {
-            text = if (pomEnabled) "🍅 وضع بومودورو: مفعّل (+10 د راحة)" else "🍅 وضع بومودورو: متوقف"
-            setBackgroundResource(R.drawable.bg_btn_secondary)
-            setTextColor(if (pomEnabled) Color.parseColor("#4ADE80") else Color.WHITE)
-            textSize = 13f
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = 14 }
-            setOnClickListener {
-                val next = !prefs.getBoolean("pomodoro_enabled", false)
-                prefs.edit().putBoolean("pomodoro_enabled", next).apply()
-                text = if (next) "🍅 وضع بومودورو: مفعّل (+10 د راحة)" else "🍅 وضع بومودورو: متوقف"
-                setTextColor(if (next) Color.parseColor("#4ADE80") else Color.WHITE)
-            }
-        }
-        scheduleCard.addView(btnTogglePomodoro)
+        for (item in filtered) {
+            val isBlocked = selectedPackages.contains(item.packageName)
+            val quotaMins = quotas[item.packageName] ?: 0
+            val usedMins = (usedMsMap[item.packageName] ?: 0L) / 60_000L
 
-        val schedEnabled = prefs.getBoolean("schedule_enabled", false)
-        val schedStart = prefs.getString("schedule_start", "16:00") ?: "16:00"
-        val schedEnd = prefs.getString("schedule_end", "20:00") ?: "20:00"
-
-        btnToggleSchedule = Button(this).apply {
-            text = if (schedEnabled) "🗓️ الجدول التلقائي: مفعّل" else "🗓️ الجدول التلقائي: متوقف"
-            setBackgroundResource(R.drawable.bg_btn_secondary)
-            setTextColor(if (schedEnabled) Color.parseColor("#4ADE80") else Color.WHITE)
-            textSize = 13f
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = 8 }
-            setOnClickListener {
-                val next = !prefs.getBoolean("schedule_enabled", false)
-                prefs.edit().putBoolean("schedule_enabled", next).apply()
-                text = if (next) "🗓️ الجدول التلقائي: مفعّل" else "🗓️ الجدول التلقائي: متوقف"
-                setTextColor(if (next) Color.parseColor("#4ADE80") else Color.WHITE)
-                ensureServiceRunningIfNeeded()
-            }
-        }
-        scheduleCard.addView(btnToggleSchedule)
-
-        scheduleWindowText = TextView(this).apply {
-            text = "الفترة اليومية: $schedStart إلى $schedEnd (اضغط لتعديل الوقت)"
-            textSize = 13f
-            setTextColor(Color.parseColor("#CBD5E1"))
-            setPadding(6, 6, 6, 12)
-            setOnClickListener { showScheduleTimeDialog() }
-        }
-        scheduleCard.addView(scheduleWindowText)
-
-        val daysLabel = TextView(this).apply {
-            text = "أيام تفعيل الجدول:"
-            textSize = 12f
-            setTextColor(Color.parseColor("#94A3B8"))
-            setPadding(0, 0, 0, 8)
-        }
-        scheduleCard.addView(daysLabel)
-
-        val daysScroll = HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-        }
-        val daysRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-        }
-        val savedDays = (prefs.getStringSet("schedule_days", setOf("1", "2", "3", "4", "5", "6", "7"))
-            ?: setOf("1", "2", "3", "4", "5", "6", "7")).toMutableSet()
-
-        for ((token, label) in dayTokensOrdered) {
-            val cb = CheckBox(this).apply {
-                text = label
-                this.isChecked = savedDays.contains(token)
-                setTextColor(Color.WHITE)
-                textSize = 12f
-                setBackgroundResource(R.drawable.bg_chip)
-                setPadding(12, 8, 16, 8)
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(12).toFloat()
+                    setColor(if (isBlocked) Color.parseColor("#2A1922") else Color.parseColor("#181E2E"))
+                    if (isBlocked) setStroke(dp(1), Color.parseColor("#7F1D1D"))
+                }
+                setPadding(dp(10), dp(8), dp(10), dp(8))
                 layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { marginEnd = 8 }
-                setOnCheckedChangeListener { _, checked ->
-                    val current = (prefs.getStringSet("schedule_days", setOf("1", "2", "3", "4", "5", "6", "7"))
-                        ?: setOf("1", "2", "3", "4", "5", "6", "7")).toMutableSet()
-                    if (checked) current.add(token) else current.remove(token)
-                    prefs.edit().putStringSet("schedule_days", current).apply()
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(6) }
+            }
+
+            val iconView = ImageView(this).apply {
+                setImageDrawable(item.icon)
+                layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply {
+                    marginEnd = dp(10)
                 }
             }
-            daysRow.addView(cb)
+
+            val infoCol = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+
+            val nameView = TextView(this).apply {
+                text = item.appName
+                textSize = 13f
+                setTextColor(Color.WHITE)
+                typeface = Typeface.DEFAULT_BOLD
+                maxLines = 1
+            }
+
+            val subInfo = if (quotaMins > 0) {
+                "${s("حد", "Limit")}: $usedMins/$quotaMins ${s("د", "m")}"
+            } else {
+                item.packageName
+            }
+
+            val subView = TextView(this).apply {
+                text = subInfo
+                textSize = 10f
+                setTextColor(if (quotaMins > 0) Color.parseColor("#FBBF24") else Color.parseColor("#64748B"))
+                maxLines = 1
+            }
+
+            infoCol.addView(nameView)
+            infoCol.addView(subView)
+
+            val quotaChip = TextView(this).apply {
+                text = if (quotaMins > 0) "${quotaMins}${s("د", "m")}" else s("حد", "Limit")
+                textSize = 11f
+                setTextColor(if (quotaMins > 0) Color.parseColor("#FBBF24") else Color.parseColor("#94A3B8"))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(8).toFloat()
+                    setColor(Color.parseColor("#232B42"))
+                }
+                setPadding(dp(8), dp(4), dp(8), dp(4))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = dp(6) }
+                setOnClickListener { showQuotaDialog(item, quotaMins) }
+            }
+
+            val checkBox = CheckBox(this).apply {
+                this.isChecked = isBlocked
+                setOnCheckedChangeListener { _, checked ->
+                    if (checked) selectedPackages.add(item.packageName) else selectedPackages.remove(item.packageName)
+                    prefs.edit().putStringSet("blocked_packages", selectedPackages.toSet()).apply()
+                    selectedCountTv?.text = "${s("محدد", "Selected")}: ${selectedPackages.size}"
+                    row.background = GradientDrawable().apply {
+                        cornerRadius = dp(12).toFloat()
+                        setColor(if (checked) Color.parseColor("#2A1922") else Color.parseColor("#181E2E"))
+                        if (checked) setStroke(dp(1), Color.parseColor("#7F1D1D"))
+                    }
+                }
+            }
+
+            row.addView(iconView)
+            row.addView(infoCol)
+            row.addView(quotaChip)
+            row.addView(checkBox)
+            container.addView(row)
         }
-        daysScroll.addView(daysRow)
-        scheduleCard.addView(daysScroll)
+    }
 
-        mainCol.addView(scheduleCard)
-
-        // بطاقة الإحصائيات والالتزام والرسم البياني الأسبوعي
-        val statsCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundResource(R.drawable.bg_card)
-            setPadding(22, 20, 22, 20)
+    private fun buildSettingsDrawerView() {
+        val scroll = ScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = 16 }
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
         }
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        scroll.addView(col)
 
-        val statsHeaderRow = LinearLayout(this).apply {
+        // قسم اللغة
+        val langTitle = TextView(this).apply {
+            text = s("اللغة", "Language")
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 0, 0, dp(8))
+        }
+        col.addView(langTitle)
+
+        val langRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = 10 }
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(18) }
         }
 
-        val statsTitle = TextView(this).apply {
-            text = "📊 إحصائيات التركيز وسلسلة الالتزام"
-            textSize = 15f
+        val arBtn = Button(this).apply {
+            text = "العربية"
+            textSize = 12f
             setTextColor(Color.WHITE)
-            typeface = Typeface.DEFAULT_BOLD
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        }
-
-        val btnResetStats = Button(this).apply {
-            text = "تصفير"
-            setBackgroundResource(R.drawable.bg_chip)
-            setTextColor(Color.parseColor("#FCA5A5"))
-            textSize = 11f
+            background = GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat()
+                setColor(if (!isEnglish) Color.parseColor("#3B4666") else Color.parseColor("#1B2133"))
+            }
+            layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(6) }
             setOnClickListener {
-                prefs.edit()
-                    .putLong("total_focus_minutes", 0L)
-                    .putInt("completed_sessions_count", 0)
-                    .putInt("violations_count", 0)
-                    .putInt("focus_streak_days", 0)
-                    .putString("last_streak_day", "")
-                    .apply()
-                refreshStatsAndChart()
-                Toast.makeText(this@MainActivity, "تم تصفير الإحصائيات", Toast.LENGTH_SHORT).show()
+                prefs.edit().putString("app_lang", "ar").apply()
+                applyLanguageToHomeUi()
+                renderDrawerContent()
             }
         }
 
-        statsHeaderRow.addView(statsTitle)
-        statsHeaderRow.addView(btnResetStats)
-        statsCard.addView(statsHeaderRow)
-
-        statsSummaryText = TextView(this).apply {
-            textSize = 13f
-            setTextColor(Color.parseColor("#CBD5E1"))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = 14 }
-        }
-        statsCard.addView(statsSummaryText)
-
-        weeklyChartContainer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-        statsCard.addView(weeklyChartContainer)
-
-        mainCol.addView(statsCard)
-
-        // بطاقة الأذونات والخصوصية المحلية
-        val permCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundResource(R.drawable.bg_card)
-            setPadding(22, 20, 22, 20)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = 16 }
+        val enBtn = Button(this).apply {
+            text = "English"
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat()
+                setColor(if (isEnglish) Color.parseColor("#3B4666") else Color.parseColor("#1B2133"))
+            }
+            layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f)
+            setOnClickListener {
+                prefs.edit().putString("app_lang", "en").apply()
+                applyLanguageToHomeUi()
+                renderDrawerContent()
+            }
         }
 
+        langRow.addView(arBtn)
+        langRow.addView(enBtn)
+        col.addView(langRow)
+
+        // قسم الأذونات
         val permTitle = TextView(this).apply {
-            text = "🔐 الأذونات والخصوصية"
-            textSize = 15f
+            text = s("الأذونات", "Permissions")
+            textSize = 14f
             setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = 10 }
+            setPadding(0, 0, 0, dp(8))
         }
-        permCard.addView(permTitle)
+        col.addView(permTitle)
 
-        permUsageStatus = TextView(this).apply {
-            textSize = 13f
-            setPadding(0, 4, 0, 8)
-            setOnClickListener {
-                startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
-            }
+        usagePermTv = TextView(this).apply {
+            textSize = 12f
+            setPadding(0, dp(6), 0, dp(10))
+            setOnClickListener { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
         }
-        permCard.addView(permUsageStatus)
+        col.addView(usagePermTv)
 
-        permOverlayStatus = TextView(this).apply {
-            textSize = 13f
-            setPadding(0, 4, 0, 8)
+        overlayPermTv = TextView(this).apply {
+            textSize = 12f
+            setPadding(0, dp(6), 0, dp(10))
             setOnClickListener {
-                val intent = Intent(
-                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                    Uri.parse("package:$packageName")
-                )
-                startActivity(intent)
-            }
-        }
-        permCard.addView(permOverlayStatus)
-
-        permBatteryStatus = TextView(this).apply {
-            textSize = 13f
-            setPadding(0, 4, 0, 12)
-            setOnClickListener {
-                try {
-                    val intent = Intent(
-                        Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                         Uri.parse("package:$packageName")
                     )
-                    startActivity(intent)
+                )
+            }
+        }
+        col.addView(overlayPermTv)
+
+        batteryPermTv = TextView(this).apply {
+            textSize = 12f
+            setPadding(0, dp(6), 0, dp(16))
+            setOnClickListener {
+                try {
+                    startActivity(
+                        Intent(
+                            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                            Uri.parse("package:$packageName")
+                        )
+                    )
                 } catch (_: Exception) {
                     startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
                 }
             }
         }
-        permCard.addView(permBatteryStatus)
+        col.addView(batteryPermTv)
 
-        btnTogglePrivacy = Button(this).apply {
-            text = "🔒 بيان الخصوصية المحلية (اضغط للقراءة)"
-            setBackgroundResource(R.drawable.bg_btn_secondary)
-            setTextColor(Color.parseColor("#93C5FD"))
+        // مفاتيح سريعة إضافية داخل الإعدادات (بومودورو + جدول تلقائي)
+        val pomEnabled = prefs.getBoolean("pomodoro_enabled", false)
+        val pomBtn = Button(this).apply {
+            text = if (pomEnabled) s("بومودورو: مفعل", "Pomodoro: ON") else s("بومودورو: متوقف", "Pomodoro: OFF")
             textSize = 12f
-            setOnClickListener {
-                privacyNoteText.visibility =
-                    if (privacyNoteText.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-            }
-        }
-        permCard.addView(btnTogglePrivacy)
-
-        privacyNoteText = TextView(this).apply {
-            text = "• جميع بياناتك (الجلسات، الحدود اليومية، سلسلة الالتزام، التطبيقات المختارة) تُحفظ محلياً على جهازك فقط.\n• لا يتم إرسال أي بيانات أو سجل استخدام إلى أي خوادم خارجية أو أطراف ثالثة."
-            textSize = 12f
-            setTextColor(Color.parseColor("#CBD5E1"))
-            setPadding(6, 12, 6, 4)
-            visibility = View.GONE
-        }
-        permCard.addView(privacyNoteText)
-
-        mainCol.addView(permCard)
-
-        // قسم التطبيقات والحد اليومي لكل تطبيق
-        val appsHeader = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = 8 }
-        }
-
-        val appsTitle = TextView(this).apply {
-            text = "📱 التطبيقات والحد اليومي"
-            textSize = 16f
             setTextColor(Color.WHITE)
-            typeface = Typeface.DEFAULT_BOLD
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        }
-
-        selectedCountText = TextView(this).apply {
-            textSize = 12f
-            setTextColor(Color.parseColor("#EF4444"))
-            typeface = Typeface.DEFAULT_BOLD
-        }
-
-        appsHeader.addView(appsTitle)
-        appsHeader.addView(selectedCountText)
-        mainCol.addView(appsHeader)
-
-        val filterRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+            background = GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat()
+                setColor(Color.parseColor("#1D2438"))
+            }
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = 10 }
-        }
-
-        val btnAllApps = Button(this).apply {
-            text = "الكل"
-            setBackgroundResource(R.drawable.bg_chip)
-            setTextColor(Color.WHITE)
-            textSize = 12f
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = 8
-            }
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(40)
+            ).apply { bottomMargin = dp(8) }
             setOnClickListener {
-                showOnlyBlocked = false
-                renderAppsList(searchInput.text?.toString().orEmpty())
+                val next = !prefs.getBoolean("pomodoro_enabled", false)
+                prefs.edit().putBoolean("pomodoro_enabled", next).apply()
+                renderDrawerContent()
             }
         }
+        col.addView(pomBtn)
 
-        val btnBlockedOnly = Button(this).apply {
-            text = "المحظورة فقط"
-            setBackgroundResource(R.drawable.bg_chip)
-            setTextColor(Color.parseColor("#FCA5A5"))
+        val schedEnabled = prefs.getBoolean("schedule_enabled", false)
+        val schedBtn = Button(this).apply {
+            text = if (schedEnabled) s("الجدول التلقائي: مفعل", "Auto Schedule: ON") else s("الجدول التلقائي: متوقف", "Auto Schedule: OFF")
             textSize = 12f
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            setOnClickListener {
-                showOnlyBlocked = true
-                renderAppsList(searchInput.text?.toString().orEmpty())
-            }
-        }
-
-        filterRow.addView(btnAllApps)
-        filterRow.addView(btnBlockedOnly)
-        mainCol.addView(filterRow)
-
-        searchInput = EditText(this).apply {
-            hint = "ابحث عن تطبيق بالاسم أو الحزمة..."
             setTextColor(Color.WHITE)
-            setHintTextColor(Color.parseColor("#64748B"))
-            textSize = 14f
-            setBackgroundResource(R.drawable.bg_app_row)
-            setPadding(20, 16, 20, 16)
+            background = GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat()
+                setColor(Color.parseColor("#1D2438"))
+            }
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = 12 }
-            addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                    renderAppsList(s?.toString().orEmpty())
-                }
-                override fun afterTextChanged(s: Editable?) = Unit
-            })
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(40)
+            )
+            setOnClickListener {
+                val next = !prefs.getBoolean("schedule_enabled", false)
+                prefs.edit().putBoolean("schedule_enabled", next).apply()
+                ensureServiceRunningIfNeeded()
+                renderDrawerContent()
+            }
         }
-        mainCol.addView(searchInput)
+        col.addView(schedBtn)
 
-        appsListContainer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-        mainCol.addView(appsListContainer)
-
-        setContentView(rootScroll)
+        drawerContentContainer.addView(scroll)
+        refreshPermissionTexts()
     }
 
-    private fun createDurationButton(label: String, mins: Long, marginEndPx: Int): Button {
-        return Button(this).apply {
-            text = label
-            setBackgroundResource(R.drawable.bg_btn_primary)
-            setTextColor(Color.WHITE)
-            typeface = Typeface.DEFAULT_BOLD
-            textSize = 13f
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = marginEndPx
+    private fun refreshPermissionTexts() {
+        val usageOk = hasUsageStatsPermission()
+        usagePermTv?.apply {
+            text = if (usageOk) {
+                s("• إحصائيات الاستخدام: مفعل", "• Usage Access: Enabled")
+            } else {
+                s("• إحصائيات الاستخدام: غير مفعل", "• Usage Access: Disabled")
             }
-            setOnClickListener { startFocusSession(mins) }
+            setTextColor(if (usageOk) Color.parseColor("#4ADE80") else Color.parseColor("#FBBF24"))
+        }
+
+        val overlayOk = Settings.canDrawOverlays(this)
+        overlayPermTv?.apply {
+            text = if (overlayOk) {
+                s("• الظهور فوق التطبيقات: مفعل", "• Display Over Apps: Enabled")
+            } else {
+                s("• الظهور فوق التطبيقات: غير مفعل", "• Display Over Apps: Disabled")
+            }
+            setTextColor(if (overlayOk) Color.parseColor("#4ADE80") else Color.parseColor("#FBBF24"))
+        }
+
+        val batteryOk = isIgnoringBatteryOptimizations()
+        batteryPermTv?.apply {
+            text = if (batteryOk) {
+                s("• تحسين البطارية: مستثنى", "• Battery Optimization: Unrestricted")
+            } else {
+                s("• تحسين البطارية: مفعل", "• Battery Optimization: Restricted")
+            }
+            setTextColor(if (batteryOk) Color.parseColor("#4ADE80") else Color.parseColor("#94A3B8"))
         }
     }
 
-    private fun saveGoalAndQuote() {
-        prefs.edit()
-            .putString("current_session_goal", goalInput.text?.toString()?.trim().orEmpty())
-            .putString("custom_block_message", customQuoteInput.text?.toString()?.trim().orEmpty())
-            .apply()
+    private fun applyLanguageToHomeUi() {
+        val savedTask = prefs.getString("current_session_goal", "").orEmpty().trim()
+        taskPillText.text = if (savedTask.isNotEmpty()) savedTask else s("اختر مهمة...", "Select a task...")
+        btnAddMinute.text = s("+1 دقيقة", "+1 minute")
+
+        bottomBarRow.removeAllViews()
+        val items = listOf(
+            Triple("🧘", s("وضع صارم", "Strict Mode")) { showQuickSessionDialog() },
+            Triple("⏳", s("المؤقت", "Timer Mode")) { startFocusSession(25L) },
+            Triple("25", s("ملء الشاشة", "Full Screen")) { startFocusSession(50L) },
+            Triple("🎵", s("راحة 5د", "5m Break")) { startBreakMinutes(5L) }
+        )
+
+        for ((symbol, label, action) in items) {
+            val col = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                setOnClickListener { action() }
+            }
+            val iconTv = TextView(this).apply {
+                text = symbol
+                textSize = 15f
+                setTextColor(Color.WHITE)
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+            }
+            val capTv = TextView(this).apply {
+                text = label
+                textSize = 10f
+                setTextColor(Color.parseColor("#CBD5E1"))
+                gravity = Gravity.CENTER
+                val lp = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+                lp.topMargin = dp(4)
+                layoutParams = lp
+            }
+            col.addView(iconTv)
+            col.addView(capTv)
+            bottomBarRow.addView(col)
+        }
     }
 
-    private fun showCustomDurationDialog() {
+    private fun handlePrimaryAction() {
+        val now = System.currentTimeMillis()
+        val endTime = prefs.getLong("session_end_time", 0L)
+        if (endTime > now) {
+            startBreakMinutes(5L)
+        } else {
+            val mins = prefs.getLong("last_duration_minutes", 25L).coerceAtLeast(1L)
+            startFocusSession(mins)
+        }
+    }
+
+    private fun handleSecondaryAction() {
+        val now = System.currentTimeMillis()
+        val endTime = prefs.getLong("session_end_time", 0L)
+        if (endTime > now) {
+            stopSession()
+        } else {
+            showQuickSessionDialog()
+        }
+    }
+
+    private fun addOneMinute() {
+        val now = System.currentTimeMillis()
+        val endTime = prefs.getLong("session_end_time", 0L)
+        if (endTime > now) {
+            prefs.edit().putLong("session_end_time", endTime + 60_000L).apply()
+            updateTimerAndDialUi()
+            notifyWidgets()
+        } else {
+            val current = prefs.getLong("last_duration_minutes", 25L).coerceAtLeast(1L)
+            prefs.edit().putLong("last_duration_minutes", current + 1L).apply()
+            updateTimerAndDialUi()
+        }
+    }
+
+    private fun showTaskDialog() {
         val input = EditText(this).apply {
-            hint = "عدد الدقائق (مثال: 45)"
-            inputType = InputType.TYPE_CLASS_NUMBER
-            setTextColor(Color.WHITE)
-            setHintTextColor(Color.parseColor("#64748B"))
+            hint = s("اكتب هدف الجلسة...", "Enter session task...")
+            setText(prefs.getString("current_session_goal", ""))
         }
         AlertDialog.Builder(this)
-            .setTitle("⏱️ مدة جلسة مخصصة")
-            .setMessage("أدخل مدة التركيز بالدقائق (من 1 إلى 600):")
+            .setTitle(s("المهمة الحالية", "Current Task"))
             .setView(input)
-            .setPositiveButton("بدء") { _, _ ->
-                val mins = input.text.toString().trim().toLongOrNull() ?: 0L
-                if (mins in 1L..600L) {
-                    startFocusSession(mins)
-                } else {
-                    Toast.makeText(this, "أدخل رقماً صحيحاً بين 1 و 600", Toast.LENGTH_SHORT).show()
-                }
+            .setPositiveButton(s("حفظ", "Save")) { _, _ ->
+                val txt = input.text?.toString()?.trim().orEmpty()
+                prefs.edit().putString("current_session_goal", txt).apply()
+                applyLanguageToHomeUi()
             }
-            .setNegativeButton("إلغاء", null)
+            .setNegativeButton(s("إلغاء", "Cancel"), null)
             .show()
     }
 
-    private fun showScheduleTimeDialog() {
-        val currentStart = prefs.getString("schedule_start", "16:00") ?: "16:00"
-        val currentEnd = prefs.getString("schedule_end", "20:00") ?: "20:00"
-
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(36, 16, 36, 8)
-        }
-        val startEd = EditText(this).apply {
-            hint = "وقت البداية HH:MM (مثال: 16:00)"
-            setText(currentStart)
-            setTextColor(Color.WHITE)
-        }
-        val endEd = EditText(this).apply {
-            hint = "وقت النهاية HH:MM (مثال: 20:00)"
-            setText(currentEnd)
-            setTextColor(Color.WHITE)
-        }
-        box.addView(startEd)
-        box.addView(endEd)
-
+    private fun showQuickSessionDialog() {
+        val options = arrayOf(
+            "25 ${s("دقيقة", "min")}",
+            "50 ${s("دقيقة", "min")}",
+            "90 ${s("دقيقة", "min")}",
+            s("مدة مخصصة...", "Custom duration...")
+        )
         AlertDialog.Builder(this)
-            .setTitle("🗓️ تحديد فترة الجدول التلقائي")
-            .setView(box)
-            .setPositiveButton("حفظ") { _, _ ->
-                val s = startEd.text.toString().trim()
-                val e = endEd.text.toString().trim()
-                if (isValidHhMm(s) && isValidHhMm(e)) {
-                    prefs.edit()
-                        .putString("schedule_start", s)
-                        .putString("schedule_end", e)
-                        .apply()
-                    scheduleWindowText.text = "الفترة اليومية: $s إلى $e (اضغط لتعديل الوقت)"
-                    ensureServiceRunningIfNeeded()
-                } else {
-                    Toast.makeText(this, "صيغة الوقت يجب أن تكون HH:MM مثل 16:00", Toast.LENGTH_SHORT).show()
+            .setTitle(s("مدة جلسة التركيز", "Focus Duration"))
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> startFocusSession(25L)
+                    1 -> startFocusSession(50L)
+                    2 -> startFocusSession(90L)
+                    else -> {
+                        val ed = EditText(this).apply {
+                            inputType = InputType.TYPE_CLASS_NUMBER
+                            hint = "1 - 600"
+                        }
+                        AlertDialog.Builder(this)
+                            .setTitle(s("مدة مخصصة", "Custom Minutes"))
+                            .setView(ed)
+                            .setPositiveButton(s("بدء", "Start")) { _, _ ->
+                                val m = ed.text.toString().trim().toLongOrNull() ?: 0L
+                                if (m in 1L..600L) startFocusSession(m)
+                            }
+                            .setNegativeButton(s("إلغاء", "Cancel"), null)
+                            .show()
+                    }
                 }
             }
-            .setNegativeButton("إلغاء", null)
             .show()
-    }
-
-    private fun isValidHhMm(value: String): Boolean {
-        val parts = value.split(":")
-        if (parts.size != 2) return false
-        val h = parts[0].toIntOrNull() ?: return false
-        val m = parts[1].toIntOrNull() ?: return false
-        return h in 0..23 && m in 0..59
     }
 
     private fun startFocusSession(minutes: Long) {
         if (!hasUsageStatsPermission() || !Settings.canDrawOverlays(this)) {
             Toast.makeText(
                 this,
-                "يرجى تفعيل إذن إحصائيات الاستخدام والظهور فوق التطبيقات أولاً",
+                s("فعّل الأذونات من القائمة الجانبية أولاً", "Enable permissions from the side menu first"),
                 Toast.LENGTH_LONG
             ).show()
+            openDrawerWithSection("settings")
             return
         }
         if (selectedPackages.isEmpty()) {
-            Toast.makeText(this, "اختر تطبيقاً واحداً على الأقل لحظره أثناء الجلسة", Toast.LENGTH_SHORT).show()
+            Toast.makeText(
+                this,
+                s("اختر تطبيقاً من القائمة الجانبية أولاً", "Select at least one app from the side menu"),
+                Toast.LENGTH_SHORT
+            ).show()
+            openDrawerWithSection("apps")
             return
         }
-
-        saveGoalAndQuote()
 
         val now = System.currentTimeMillis()
         val focusMs = minutes * 60L * 1000L
@@ -775,31 +1048,21 @@ class MainActivity : AppCompatActivity() {
             .apply()
 
         startBlockerService()
-        updateTimerUi()
+        updateTimerAndDialUi()
         notifyWidgets()
-        Toast.makeText(this, "بدأت جلسة التركيز ($minutes دقيقة)", Toast.LENGTH_SHORT).show()
     }
 
     private fun startBreakMinutes(breakMins: Long) {
         val now = System.currentTimeMillis()
         val endTime = prefs.getLong("session_end_time", 0L)
-        if (endTime <= now) {
-            Toast.makeText(this, "لا توجد جلسة تركيز نشطة حالياً", Toast.LENGTH_SHORT).show()
-            return
-        }
-        val breakUsed = prefs.getBoolean("session_break_used", false)
-        if (breakUsed) {
-            Toast.makeText(this, "تم استخدام راحة هذه الجلسة بالفعل", Toast.LENGTH_SHORT).show()
-            return
-        }
+        if (endTime <= now) return
+        if (prefs.getBoolean("session_break_used", false)) return
 
-        val breakUntil = now + breakMins * 60L * 1000L
         prefs.edit()
-            .putLong("break_end_time", breakUntil)
+            .putLong("break_end_time", now + breakMins * 60L * 1000L)
             .putBoolean("session_break_used", true)
             .apply()
-        updateTimerUi()
-        Toast.makeText(this, "تم تفعيل راحة $breakMins دقائق", Toast.LENGTH_SHORT).show()
+        updateTimerAndDialUi()
     }
 
     private fun stopSession() {
@@ -810,9 +1073,8 @@ class MainActivity : AppCompatActivity() {
             .putLong("break_end_time", 0L)
             .putBoolean("session_counted_complete", true)
             .apply()
-        updateTimerUi()
+        updateTimerAndDialUi()
         notifyWidgets()
-        Toast.makeText(this, "تم إنهاء الجلسة", Toast.LENGTH_SHORT).show()
     }
 
     private fun ensureServiceRunningIfNeeded() {
@@ -844,171 +1106,38 @@ class MainActivity : AppCompatActivity() {
         uiTimer?.cancel()
         uiTimer = object : CountDownTimer(Long.MAX_VALUE, 1000L) {
             override fun onTick(millisUntilFinished: Long) {
-                updateTimerUi()
+                updateTimerAndDialUi()
             }
 
             override fun onFinish() = Unit
         }.start()
     }
 
-    private fun updateTimerUi() {
+    private fun updateTimerAndDialUi() {
         val now = System.currentTimeMillis()
         val endTime = prefs.getLong("session_end_time", 0L)
+        val startTime = prefs.getLong("session_start_time", now)
         val breakEnd = prefs.getLong("break_end_time", 0L)
-        val focusPhaseEnd = prefs.getLong("focus_phase_end_time", 0L)
-        val pomodoroBreakEnd = prefs.getLong("pomodoro_break_end_time", 0L)
 
         if (endTime > now) {
-            val remSec = (endTime - now) / 1000L
-            val h = remSec / 3600L
-            val m = (remSec % 3600L) / 60L
-            val s = remSec % 60L
-            timerText.text = String.format(Locale.US, "%02d:%02d:%02d", h, m, s)
+            val remSec = ((endTime - now) / 1000L).coerceAtLeast(0L)
+            val mins = remSec / 60L
+            val secs = remSec % 60L
+            mainTimerText.text = String.format(Locale.US, "%02d:%02d", mins, secs)
 
-            if (breakEnd > now) {
-                val bRem = ((breakEnd - now) / 1000L).coerceAtLeast(1L)
-                phaseSubText.text = "☕ في فترة راحة مؤقتة (${bRem / 60L}د ${bRem % 60L}ث) — الحظر متوقف مؤقتاً"
-                phaseSubText.setTextColor(Color.parseColor("#4ADE80"))
-                sessionCard.setBackgroundResource(R.drawable.bg_card_break)
-                statusBadge.text = "راحة"
-                statusBadge.setTextColor(Color.parseColor("#4ADE80"))
-            } else if (pomodoroBreakEnd > now && now >= focusPhaseEnd) {
-                phaseSubText.text = "🍅 مرحلة راحة بومودورو — يمكنك أخذ نفس قبل الجلسة القادمة"
-                phaseSubText.setTextColor(Color.parseColor("#4ADE80"))
-                sessionCard.setBackgroundResource(R.drawable.bg_card_break)
-                statusBadge.text = "بومودورو راحة"
-                statusBadge.setTextColor(Color.parseColor("#4ADE80"))
-            } else {
-                val goal = prefs.getString("current_session_goal", "").orEmpty().trim()
-                phaseSubText.text = if (goal.isNotEmpty()) "🎯 الهدف: $goal" else "وضع التركيز النشط — التطبيقات المحددة محظورة"
-                phaseSubText.setTextColor(Color.parseColor("#FCA5A5"))
-                sessionCard.setBackgroundResource(R.drawable.bg_card_active)
-                statusBadge.text = "نشط"
-                statusBadge.setTextColor(Color.parseColor("#EF4444"))
-            }
-            btnBreak5.isEnabled = (breakEnd <= now) && !prefs.getBoolean("session_break_used", false)
+            val totalMs = (endTime - startTime).coerceAtLeast(1L)
+            val progress = ((endTime - now).toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
+            radialDialView.progressFraction = progress
+
+            btnPrimaryAction.text = s("راحة", "Break")
+            btnSecondaryAction.text = s("إيقاف", "Stop")
         } else {
-            if (endTime > 0L && !prefs.getBoolean("session_counted_complete", false)) {
-                refreshStatsAndChart()
-            }
-            timerText.text = "00:00:00"
-            phaseSubText.text = "لا توجد جلسة تركيز نشطة الآن"
-            phaseSubText.setTextColor(Color.parseColor("#94A3B8"))
-            sessionCard.setBackgroundResource(R.drawable.bg_card)
-            statusBadge.text = "جاهز"
-            statusBadge.setTextColor(Color.parseColor("#94A3B8"))
-            btnBreak5.isEnabled = false
+            val defaultMins = prefs.getLong("last_duration_minutes", 25L).coerceAtLeast(1L)
+            mainTimerText.text = String.format(Locale.US, "%02d:00", defaultMins)
+            radialDialView.progressFraction = 0.85f
+            btnPrimaryAction.text = s("ابدأ", "Start")
+            btnSecondaryAction.text = s("المدة", "Timer")
         }
-    }
-
-    private fun refreshStatsAndChart() {
-        val totalMins = prefs.getLong("total_focus_minutes", 0L)
-        val completed = prefs.getInt("completed_sessions_count", 0)
-        val violations = prefs.getInt("violations_count", 0)
-        val streak = prefs.getInt("focus_streak_days", 0)
-
-        statsSummaryText.text =
-            "🔥 سلسلة الالتزام: $streak يوم  •  إجمالي التركيز: $totalMins دقيقة\n" +
-                "✅ الجلسات المكتملة: $completed  •  محاولات التشتت: $violations"
-
-        weeklyChartContainer.removeAllViews()
-        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-        val dayLabelSdf = SimpleDateFormat("EEE", Locale("ar"))
-
-        val dayValues = mutableListOf<Pair<String, Long>>()
-        var maxMins = 30L
-        for (offset in -6..0) {
-            val cal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, offset) }
-            val dateKey = sdf.format(cal.time)
-            val label = dayLabelSdf.format(cal.time)
-            val mins = prefs.getLong("focus_mins_$dateKey", 0L)
-            if (mins > maxMins) maxMins = mins
-            dayValues.add(label to mins)
-        }
-
-        for ((label, mins) in dayValues) {
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = 6 }
-            }
-
-            val dayTv = TextView(this).apply {
-                text = label
-                textSize = 11f
-                setTextColor(Color.parseColor("#94A3B8"))
-                layoutParams = LinearLayout.LayoutParams(90, LinearLayout.LayoutParams.WRAP_CONTENT)
-            }
-
-            val track = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                setBackgroundResource(R.drawable.bg_app_row)
-                layoutParams = LinearLayout.LayoutParams(0, 18, 1f).apply { marginEnd = 8 }
-            }
-
-            val ratio = (mins.toFloat() / maxMins.toFloat()).coerceIn(0f, 1f)
-            val bar = LinearLayout(this).apply {
-                setBackgroundColor(if (mins > 0L) Color.parseColor("#EF4444") else Color.TRANSPARENT)
-                layoutParams = LinearLayout.LayoutParams(
-                    0,
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    ratio.coerceAtLeast(0.01f)
-                )
-            }
-            val spacer = LinearLayout(this).apply {
-                layoutParams = LinearLayout.LayoutParams(
-                    0,
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    (1f - ratio).coerceAtLeast(0.01f)
-                )
-            }
-            if (mins > 0L) {
-                track.addView(bar)
-                track.addView(spacer)
-            }
-
-            val valTv = TextView(this).apply {
-                text = "${mins}د"
-                textSize = 11f
-                setTextColor(Color.parseColor("#CBD5E1"))
-                gravity = Gravity.END
-                layoutParams = LinearLayout.LayoutParams(64, LinearLayout.LayoutParams.WRAP_CONTENT)
-            }
-
-            row.addView(dayTv)
-            row.addView(track)
-            row.addView(valTv)
-            weeklyChartContainer.addView(row)
-        }
-    }
-
-    private fun refreshPermissionStatuses() {
-        val usageOk = hasUsageStatsPermission()
-        permUsageStatus.text = if (usageOk) {
-            "✅ إذن إحصائيات الاستخدام: مفعّل"
-        } else {
-            "⚠️ إذن إحصائيات الاستخدام: غير مفعّل (اضغط للتفعيل)"
-        }
-        permUsageStatus.setTextColor(if (usageOk) Color.parseColor("#4ADE80") else Color.parseColor("#FBBF24"))
-
-        val overlayOk = Settings.canDrawOverlays(this)
-        permOverlayStatus.text = if (overlayOk) {
-            "✅ إذن الظهور فوق التطبيقات: مفعّل"
-        } else {
-            "⚠️ إذن الظهور فوق التطبيقات: غير مفعّل (اضغط للتفعيل)"
-        }
-        permOverlayStatus.setTextColor(if (overlayOk) Color.parseColor("#4ADE80") else Color.parseColor("#FBBF24"))
-
-        val batteryOk = isIgnoringBatteryOptimizations()
-        permBatteryStatus.text = if (batteryOk) {
-            "✅ تحسين البطارية: مستثنى (عمل مستمر أفضل)"
-        } else {
-            "ℹ️ تحسين البطارية: مفعّل (اضغط للاستثناء)"
-        }
-        permBatteryStatus.setTextColor(if (batteryOk) Color.parseColor("#4ADE80") else Color.parseColor("#94A3B8"))
     }
 
     private fun hasUsageStatsPermission(): Boolean {
@@ -1058,152 +1187,163 @@ class MainActivity : AppCompatActivity() {
                 map[pkg] = InstalledAppItem(label, pkg, icon)
             }
         }
-
         allApps = map.values.sortedBy { it.appName.lowercase(Locale.getDefault()) }
     }
 
-    private fun renderAppsList(query: String) {
-        selectedCountText.text = "محدد: ${selectedPackages.size}"
-        appsListContainer.removeAllViews()
-
-        val q = query.trim().lowercase(Locale.getDefault())
-        val quotas = QuotaManager.getQuotasMap(this)
-        val usedMinsMap = QuotaManager.getTodayUsedMsMap(this)
-
-        val filtered = allApps.filter { item ->
-            val matchesQuery = q.isEmpty() ||
-                item.appName.lowercase(Locale.getDefault()).contains(q) ||
-                item.packageName.lowercase(Locale.getDefault()).contains(q)
-            val matchesFilter = !showOnlyBlocked ||
-                selectedPackages.contains(item.packageName) ||
-                (quotas[item.packageName] ?: 0) > 0
-            matchesQuery && matchesFilter
-        }
-
-        if (filtered.isEmpty()) {
-            val emptyTv = TextView(this).apply {
-                text = "لا توجد تطبيقات مطابقة."
-                textSize = 13f
-                setTextColor(Color.parseColor("#94A3B8"))
-                gravity = Gravity.CENTER
-                setPadding(0, 24, 0, 24)
-            }
-            appsListContainer.addView(emptyTv)
-            return
-        }
-
-        for (item in filtered) {
-            val itemBlocked = selectedPackages.contains(item.packageName)
-            val quotaMins = quotas[item.packageName] ?: 0
-            val usedMins = (usedMinsMap[item.packageName] ?: 0L) / 60_000L
-
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setBackgroundResource(if (itemBlocked) R.drawable.bg_app_row_blocked else R.drawable.bg_app_row)
-                setPadding(16, 12, 16, 12)
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = 8 }
-            }
-
-            val iconIv = ImageView(this).apply {
-                setImageDrawable(item.icon)
-                layoutParams = LinearLayout.LayoutParams(76, 76).apply { marginEnd = 14 }
-            }
-
-            val textCol = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            }
-
-            val nameTv = TextView(this).apply {
-                text = item.appName
-                textSize = 14f
-                setTextColor(Color.WHITE)
-                typeface = Typeface.DEFAULT_BOLD
-            }
-
-            val quotaInfo = if (quotaMins > 0) {
-                " • حد يومي: ${usedMins}/${quotaMins} د"
-            } else {
-                ""
-            }
-
-            val pkgTv = TextView(this).apply {
-                text = "${item.packageName}$quotaInfo"
-                textSize = 11f
-                setTextColor(if (quotaMins > 0) Color.parseColor("#FBBF24") else Color.parseColor("#64748B"))
-            }
-
-            textCol.addView(nameTv)
-            textCol.addView(pkgTv)
-
-            val quotaBtn = Button(this).apply {
-                text = if (quotaMins > 0) "${quotaMins}د" else "حد"
-                setBackgroundResource(R.drawable.bg_chip)
-                setTextColor(if (quotaMins > 0) Color.parseColor("#FBBF24") else Color.parseColor("#94A3B8"))
-                textSize = 11f
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { marginEnd = 8 }
-                setOnClickListener { showAppQuotaDialog(item, quotaMins) }
-            }
-
-            val cb = CheckBox(this).apply {
-                this.isChecked = itemBlocked
-                setOnCheckedChangeListener { _, checked ->
-                    if (checked) {
-                        selectedPackages.add(item.packageName)
-                    } else {
-                        selectedPackages.remove(item.packageName)
-                    }
-                    prefs.edit().putStringSet("blocked_packages", selectedPackages.toSet()).apply()
-                    selectedCountText.text = "محدد: ${selectedPackages.size}"
-                    row.setBackgroundResource(if (checked) R.drawable.bg_app_row_blocked else R.drawable.bg_app_row)
-                }
-            }
-
-            row.addView(iconIv)
-            row.addView(textCol)
-            row.addView(quotaBtn)
-            row.addView(cb)
-
-            appsListContainer.addView(row)
-        }
-    }
-
-    private fun showAppQuotaDialog(item: InstalledAppItem, currentQuotaMins: Int) {
+    private fun showQuotaDialog(item: InstalledAppItem, currentQuotaMins: Int) {
         val input = EditText(this).apply {
-            hint = "الحد اليومي بالدقائق (0 لإلغاء الحد)"
             inputType = InputType.TYPE_CLASS_NUMBER
             if (currentQuotaMins > 0) setText(currentQuotaMins.toString())
-            setTextColor(Color.WHITE)
-            setHintTextColor(Color.parseColor("#64748B"))
+            hint = "0 = ${s("إلغاء الحد", "No limit")}"
         }
-
         AlertDialog.Builder(this)
-            .setTitle("⏳ حد يومي: ${item.appName}")
-            .setMessage("أدخل الحد اليومي المسموح بالدقائق (أدخل 0 لإلغاء الحد):")
+            .setTitle(item.appName)
+            .setMessage(s("الحد اليومي بالدقائق:", "Daily limit in minutes:"))
             .setView(input)
-            .setPositiveButton("حفظ") { _, _ ->
+            .setPositiveButton(s("حفظ", "Save")) { _, _ ->
                 val mins = input.text.toString().trim().toIntOrNull() ?: 0
                 if (mins >= 0) {
                     QuotaManager.setQuotaMinutes(this, item.packageName, mins)
-                    if (mins > 0) {
-                        startBlockerService()
-                    }
-                    renderAppsList(searchInput.text?.toString().orEmpty())
-                    Toast.makeText(
-                        this,
-                        if (mins > 0) "تم ضبط حد ${mins} دقيقة لـ ${item.appName}" else "تم إلغاء الحد اليومي",
-                        Toast.LENGTH_SHORT
-                    ).show()
+                    if (mins > 0) startBlockerService()
+                    renderDrawerAppsList(currentSearchQuery)
                 }
             }
-            .setNegativeButton("إلغاء", null)
+            .setNegativeButton(s("إلغاء", "Cancel"), null)
             .show()
+    }
+}
+
+/**
+ * خلفية ليلية هادئة مستوحاة من المشهد الجبلي والبحيرة تحت السماء المرصعة بالنجوم
+ */
+private class MountainNightBackdropView(context: Context) : View(context) {
+    private val skyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val starPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+    private val mountainPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val waterPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    private val stars = listOf(
+        0.12f to 0.14f to 2.2f,
+        0.28f to 0.09f to 1.8f,
+        0.46f to 0.17f to 2.5f,
+        0.67f to 0.11f to 1.7f,
+        0.84f to 0.19f to 2.3f,
+        0.19f to 0.27f to 1.6f,
+        0.55f to 0.24f to 2.0f,
+        0.76f to 0.29f to 1.9f,
+        0.37f to 0.33f to 1.5f,
+        0.91f to 0.25f to 1.8f
+    )
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+
+        skyPaint.shader = LinearGradient(
+            0f, 0f, 0f, h * 0.68f,
+            intArrayOf(
+                Color.parseColor("#2A2D4A"),
+                Color.parseColor("#4B507A"),
+                Color.parseColor("#75769E"),
+                Color.parseColor("#3B3E5E")
+            ),
+            null,
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(0f, 0f, w, h, skyPaint)
+
+        for (star in stars) {
+            val (pos, r) = star
+            canvas.drawCircle(w * pos.first, h * pos.second, r, starPaint)
+        }
+
+        // قمة جبلية هادئة في المنتصف السفلي
+        val horizonY = h * 0.63f
+        val peakPath = Path().apply {
+            moveTo(0f, horizonY)
+            lineTo(w * 0.22f, horizonY - h * 0.05f)
+            lineTo(w * 0.50f, horizonY - h * 0.14f)
+            lineTo(w * 0.78f, horizonY - h * 0.05f)
+            lineTo(w, horizonY)
+            close()
+        }
+        mountainPaint.color = Color.parseColor("#252942")
+        canvas.drawPath(peakPath, mountainPaint)
+
+        // بحيرة ليلية منخفضة
+        waterPaint.shader = LinearGradient(
+            0f, horizonY, 0f, h,
+            intArrayOf(
+                Color.parseColor("#28304A"),
+                Color.parseColor("#181E30"),
+                Color.parseColor("#0D111C")
+            ),
+            null,
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(0f, horizonY, w, h, waterPaint)
+    }
+}
+
+/**
+ * عداد دائري بتدريج شرط دقيقة ومؤشر أحمر في الأعلى مثل الصورة
+ */
+private class RadialTimerDialView(context: Context) : View(context) {
+    var progressFraction: Float = 0.85f
+        set(value) {
+            field = value.coerceIn(0f, 1f)
+            invalidate()
+        }
+
+    private val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        strokeWidth = 3.2f
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val pointerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#EF3B2D")
+        strokeWidth = 5f
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val highlightArcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#44EF3B2D")
+        style = Paint.Style.STROKE
+        strokeWidth = 22f
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val cx = width / 2f
+        val cy = height / 2f
+        val outerR = (minOf(width, height) / 2f) - 14f
+        val innerR = outerR - 14f
+
+        // ظل خفيف للقطاع العلوي النشط
+        val arcRect = RectF(cx - outerR + 4f, cy - outerR + 4f, cx + outerR - 4f, cy + outerR - 4f)
+        canvas.drawArc(arcRect, -110f, 45f, false, highlightArcPaint)
+
+        val ticks = 90
+        val activeTicks = (ticks * progressFraction).toInt()
+        for (i in 0 until ticks) {
+            val angleDeg = -90.0 + (i * 360.0 / ticks)
+            val rad = angleDeg * PI / 180.0
+            tickPaint.color = if (i <= activeTicks) {
+                Color.parseColor("#DDE4FF")
+            } else {
+                Color.parseColor("#55A8B2D8")
+            }
+            val x1 = cx + (innerR * cos(rad)).toFloat()
+            val y1 = cy + (innerR * sin(rad)).toFloat()
+            val x2 = cx + (outerR * cos(rad)).toFloat()
+            val y2 = cy + (outerR * sin(rad)).toFloat()
+            canvas.drawLine(x1, y1, x2, y2, tickPaint)
+        }
+
+        // مؤشر أحمر مائل للأعلى شبيه بالصورة
+        val pointerRad = (-74.0) * PI / 180.0
+        val px = cx + ((outerR - 18f) * cos(pointerRad)).toFloat()
+        val py = cy + ((outerR - 18f) * sin(pointerRad)).toFloat()
+        canvas.drawLine(cx + 12f, cy - 18f, px, py, pointerPaint)
     }
 }
