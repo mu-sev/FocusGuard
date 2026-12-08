@@ -1280,8 +1280,11 @@ class MainActivity : AppCompatActivity() {
 
         if (endTime > now) {
             val remSec = ((endTime - now) / 1000L).coerceAtLeast(0L)
-            val mins = remSec / 60L
-            val secs = remSec % 60L
+            val displaySec = if (prefs.getBoolean("timer_count_up", false)) {
+                ((now - startTime) / 1000L).coerceAtLeast(0L)
+            } else remSec
+            val mins = displaySec / 60L
+            val secs = displaySec % 60L
             mainTimerText.setTimerValue(mins.toInt(), secs.toInt(), editable = false)
 
             val totalMs = (endTime - startTime).coerceAtLeast(1L)
