@@ -34,6 +34,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
@@ -1605,6 +1606,15 @@ private class WheelTimerPickerView(context: Context) : View(context) {
         super.onDraw(canvas)
         val cx = width / 2f
         val cy = height / 2f
+        if (editable) {
+            val selectionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#332E2458")
+                style = Paint.Style.FILL
+            }
+            val selectionRect = RectF(dpLocal(12f), cy - rowHeight * 0.48f,
+                width - dpLocal(12f), cy + rowHeight * 0.48f)
+            canvas.drawRoundRect(selectionRect, dpLocal(13f), dpLocal(13f), selectionPaint)
+        }
         if (!editable) {
             textPaint.color = Color.WHITE
             textPaint.textSize = 43f * resources.displayMetrics.scaledDensity
@@ -1624,6 +1634,8 @@ private class WheelTimerPickerView(context: Context) : View(context) {
                 cx, y + textPaint.textSize * 0.34f, textPaint)
         }
     }
+
+    private fun dpLocal(value: Float): Float = value * resources.displayMetrics.density
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (!editable) return false
@@ -1652,7 +1664,8 @@ private class WheelTimerPickerView(context: Context) : View(context) {
                 parent?.requestDisallowInterceptTouchEvent(false)
                 val startOffset = dragOffset
                 snapAnimator = ValueAnimator.ofFloat(startOffset, 0f).apply {
-                    duration = 150L
+                    duration = 230L
+                    interpolator = DecelerateInterpolator()
                     addUpdateListener {
                         dragOffset = it.animatedValue as Float
                         invalidate()
@@ -1683,58 +1696,101 @@ private class WheelTimerPickerView(context: Context) : View(context) {
  * عداد دائري بتدريج شرط دقيقة ومؤشر أحمر في الأعلى مثل الصورة
  */
 private class RadialTimerDialView(context: Context) : View(context) {
-    var progressFraction: Float = 0.85f
+    private var animatedProgress = 0f
+    private var progressAnimator: ValueAnimator? = null
+    var progressFraction: Float
+        get() = animatedProgress
         set(value) {
-            field = value.coerceIn(0f, 1f)
-            invalidate()
+            val target = value.coerceIn(0f, 1f)
+            progressAnimator?.cancel()
+            progressAnimator = ValueAnimator.ofFloat(animatedProgress, target).apply {
+                duration = 520L
+                interpolator = DecelerateInterpolator()
+                addUpdateListener {
+                    animatedProgress = it.animatedValue as Float
+                    invalidate()
+                }
+                start()
+            }
         }
 
+    private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#263044")
+        style = Paint.Style.STROKE
+        strokeWidth = 13f
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#667C5CDB")
+        style = Paint.Style.STROKE
+        strokeWidth = 25f
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val progressPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#B69CFF")
+        style = Paint.Style.STROKE
+        strokeWidth = 9f
+        strokeCap = Paint.Cap.ROUND
+    }
     private val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         strokeWidth = 3.2f
         strokeCap = Paint.Cap.ROUND
     }
     private val pointerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#B69CFF")
-        strokeWidth = 5f
+        color = Color.parseColor("#E9DDFF")
+        strokeWidth = 4.5f
         strokeCap = Paint.Cap.ROUND
     }
-    private val highlightArcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#55A78BFA")
-        style = Paint.Style.STROKE
-        strokeWidth = 22f
+    private val centerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#B69CFF")
+        style = Paint.Style.FILL
+    }
+
+    init {
+        setLayerType(View.LAYER_TYPE_SOFTWARE, null)
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val cx = width / 2f
         val cy = height / 2f
-        val outerR = (minOf(width, height) / 2f) - 14f
-        val innerR = outerR - 14f
+        val radius = (minOf(width, height) / 2f) - 23f
+        if (radius <= 0f) return
+        val arcRect = RectF(cx - radius, cy - radius, cx + radius, cy + radius)
 
-        val arcRect = RectF(cx - outerR + 4f, cy - outerR + 4f, cx + outerR - 4f, cy + outerR - 4f)
-        canvas.drawArc(arcRect, -110f, 45f, false, highlightArcPaint)
+        canvas.drawCircle(cx, cy, radius, trackPaint)
+        if (animatedProgress > 0f) {
+            glowPaint.setShadowLayer(18f, 0f, 0f, Color.parseColor("#997C5CDB"))
+            canvas.drawArc(arcRect, -90f, 360f * animatedProgress, false, glowPaint)
+            glowPaint.clearShadowLayer()
+            canvas.drawArc(arcRect, -90f, 360f * animatedProgress, false, progressPaint)
+        }
 
         val ticks = 90
-        val activeTicks = (ticks * progressFraction).toInt()
+        val innerR = radius - 17f
+        val outerR = radius + 1f
+        val activeTicks = (ticks * animatedProgress).toInt()
         for (i in 0 until ticks) {
-            val angleDeg = -90.0 + (i * 360.0 / ticks)
-            val rad = angleDeg * PI / 180.0
-            tickPaint.color = if (i <= activeTicks) {
-                Color.parseColor("#E9DDFF")
-            } else {
-                Color.parseColor("#554D4778")
-            }
-            val x1 = cx + (innerR * cos(rad)).toFloat()
-            val y1 = cy + (innerR * sin(rad)).toFloat()
-            val x2 = cx + (outerR * cos(rad)).toFloat()
-            val y2 = cy + (outerR * sin(rad)).toFloat()
+            val angle = (-90.0 + i * 360.0 / ticks) * PI / 180.0
+            val x1 = cx + (innerR * cos(angle)).toFloat()
+            val y1 = cy + (innerR * sin(angle)).toFloat()
+            val x2 = cx + (outerR * cos(angle)).toFloat()
+            val y2 = cy + (outerR * sin(angle)).toFloat()
+            tickPaint.color = if (i <= activeTicks) Color.parseColor("#E9DDFF")
+                else Color.parseColor("#554D4778")
             canvas.drawLine(x1, y1, x2, y2, tickPaint)
         }
 
-        // The hand starts at 12 o'clock and sweeps clockwise for the full selected duration.
-        val pointerRad = (-90.0 + 360.0 * progressFraction.toDouble()) * PI / 180.0
-        val px = cx + ((outerR - 18f) * cos(pointerRad)).toFloat()
-        val py = cy + ((outerR - 18f) * sin(pointerRad)).toFloat()
-        canvas.drawLine(cx + 12f, cy - 18f, px, py, pointerPaint)
+        val pointerAngle = (-90.0 + 360.0 * animatedProgress) * PI / 180.0
+        val px = cx + (radius * cos(pointerAngle)).toFloat()
+        val py = cy + (radius * sin(pointerAngle)).toFloat()
+        canvas.drawLine(cx, cy, px, py, pointerPaint)
+        canvas.drawCircle(cx, cy, 5.5f, centerPaint)
+    }
+
+    override fun onDetachedFromWindow() {
+        progressAnimator?.cancel()
+        progressAnimator = null
+        super.onDetachedFromWindow()
     }
 }
