@@ -2,6 +2,7 @@ package com.focusguard.app
 
 import android.Manifest
 import android.app.AlertDialog
+import android.animation.ValueAnimator
 import android.app.AppOpsManager
 import android.content.Context
 import android.content.Intent
@@ -30,6 +31,7 @@ import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -70,8 +72,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnOpenDrawer: TextView
     private lateinit var taskPillText: TextView
     private lateinit var radialDialView: RadialTimerDialView
-    private lateinit var mainTimerText: TextView
-    private lateinit var btnAddMinute: Button
+    private lateinit var mainTimerText: WheelTimerPickerView
     private lateinit var btnPrimaryAction: Button
     private lateinit var btnSecondaryAction: Button
     private lateinit var bottomBarRow: LinearLayout
@@ -261,33 +262,15 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
-        mainTimerText = TextView(this).apply {
-            text = "25:00"
-            textSize = 44f
-            setTextColor(Color.WHITE)
-            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-            gravity = Gravity.CENTER
+        mainTimerText = WheelTimerPickerView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(190), dp(154))
+            setMinutes(prefs.getLong("last_duration_minutes", 25L).toInt().coerceIn(1, 600))
+            onMinutesChanged = { minutes ->
+                prefs.edit().putLong("last_duration_minutes", minutes.toLong()).apply()
+                updateTimerAndDialUi()
+            }
         }
         centerStack.addView(mainTimerText)
-
-        btnAddMinute = Button(this).apply {
-            textSize = 13f
-            setTextColor(Color.parseColor("#1E2230"))
-            typeface = Typeface.DEFAULT_BOLD
-            background = GradientDrawable().apply {
-                cornerRadius = dp(22).toFloat()
-                setColor(Color.parseColor("#EEF2FF"))
-            }
-            setPadding(dp(22), dp(6), dp(22), dp(6))
-            val lp = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                dp(38)
-            )
-            lp.topMargin = dp(12)
-            layoutParams = lp
-            setOnClickListener { addOneMinute() }
-        }
-        centerStack.addView(btnAddMinute)
 
         centerDialBox.addView(centerStack)
         foregroundCol.addView(centerDialBox)
@@ -896,7 +879,6 @@ class MainActivity : AppCompatActivity() {
     private fun applyLanguageToHomeUi() {
         val savedTask = prefs.getString("current_session_goal", "").orEmpty().trim()
         taskPillText.text = if (savedTask.isNotEmpty()) savedTask else s("اختر مهمة...", "Select a task...")
-        btnAddMinute.text = s("+1 دقيقة", "+1 minute")
 
         bottomBarRow.removeAllViews()
 
@@ -1165,7 +1147,7 @@ class MainActivity : AppCompatActivity() {
             val remSec = ((endTime - now) / 1000L).coerceAtLeast(0L)
             val mins = remSec / 60L
             val secs = remSec % 60L
-            mainTimerText.text = String.format(Locale.US, "%02d:%02d", mins, secs)
+            mainTimerText.setTimerValue(mins.toInt(), secs.toInt(), editable = false)
 
             val totalMs = (endTime - startTime).coerceAtLeast(1L)
             val progress = ((endTime - now).toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
@@ -1175,7 +1157,7 @@ class MainActivity : AppCompatActivity() {
             btnSecondaryAction.text = s("إيقاف", "Stop")
         } else {
             val defaultMins = prefs.getLong("last_duration_minutes", 25L).coerceAtLeast(1L)
-            mainTimerText.text = String.format(Locale.US, "%02d:00", defaultMins)
+            mainTimerText.setTimerValue(defaultMins.toInt(), 0, editable = true)
             radialDialView.progressFraction = 0.85f
             btnPrimaryAction.text = s("ابدأ", "Start")
             btnSecondaryAction.text = s("المدة", "Timer")
@@ -1412,6 +1394,114 @@ private class MountainNightBackdropView(context: Context) : View(context) {
             Shader.TileMode.CLAMP
         )
         canvas.drawRect(0f, horizonY, w, h, waterPaint)
+    }
+}
+
+/**
+ * منتقي مدة رأسي قابل للسحب، مع حركة تمرير وتثبيت ناعمة.
+ */
+private class WheelTimerPickerView(context: Context) : View(context) {
+    var onMinutesChanged: ((Int) -> Unit)? = null
+    private var selectedMinutes = 25
+    private var seconds = 0
+    private var editable = true
+    private val rowHeight = 34f * resources.displayMetrics.density
+    private var dragOffset = 0f
+    private var lastTouchY = 0f
+    private var snapAnimator: ValueAnimator? = null
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+    }
+
+    fun setMinutes(value: Int) {
+        selectedMinutes = value.coerceIn(1, 600)
+        invalidate()
+    }
+
+    fun setTimerValue(minutes: Int, secs: Int, editable: Boolean) {
+        selectedMinutes = minutes.coerceIn(0, 600)
+        seconds = secs.coerceIn(0, 59)
+        this.editable = editable
+        isClickable = editable
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val cx = width / 2f
+        val cy = height / 2f
+        if (!editable) {
+            textPaint.color = Color.WHITE
+            textPaint.textSize = 43f * resources.displayMetrics.scaledDensity
+            canvas.drawText(String.format(Locale.US, "%02d:%02d", selectedMinutes, seconds),
+                cx, cy + textPaint.textSize * 0.34f, textPaint)
+            return
+        }
+        for (slot in -2..2) {
+            val y = cy + slot * rowHeight + dragOffset
+            val value = selectedMinutes - slot
+            if (value !in 1..600) continue
+            val distance = kotlin.math.abs(slot * rowHeight + dragOffset) / rowHeight
+            val alpha = (255f * (1f - distance * 0.34f)).toInt().coerceIn(45, 255)
+            textPaint.color = Color.argb(alpha, 245, 247, 255)
+            textPaint.textSize = (if (slot == 0) 39f else 25f) * resources.displayMetrics.scaledDensity
+            canvas.drawText(String.format(Locale.US, "%02d:00", value),
+                cx, y + textPaint.textSize * 0.34f, textPaint)
+        }
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (!editable) return false
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                snapAnimator?.cancel()
+                lastTouchY = event.y
+                parent?.requestDisallowInterceptTouchEvent(true)
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                dragOffset += event.y - lastTouchY
+                lastTouchY = event.y
+                while (dragOffset <= -rowHeight) {
+                    changeMinutes(1)
+                    dragOffset += rowHeight
+                }
+                while (dragOffset >= rowHeight) {
+                    changeMinutes(-1)
+                    dragOffset -= rowHeight
+                }
+                invalidate()
+                return true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                parent?.requestDisallowInterceptTouchEvent(false)
+                val startOffset = dragOffset
+                snapAnimator = ValueAnimator.ofFloat(startOffset, 0f).apply {
+                    duration = 150L
+                    addUpdateListener {
+                        dragOffset = it.animatedValue as Float
+                        invalidate()
+                    }
+                    start()
+                }
+                performClick()
+                return true
+            }
+        }
+        return true
+    }
+
+    private fun changeMinutes(delta: Int) {
+        val next = (selectedMinutes + delta).coerceIn(1, 600)
+        if (next == selectedMinutes) return
+        selectedMinutes = next
+        onMinutesChanged?.invoke(selectedMinutes)
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
     }
 }
 
