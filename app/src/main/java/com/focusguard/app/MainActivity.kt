@@ -103,6 +103,7 @@ class MainActivity : AppCompatActivity() {
         selectedPackages.addAll(prefs.getStringSet("blocked_packages", emptySet()) ?: emptySet())
         requestNotificationPermissionIfNeeded()
         buildScreen()
+        if (prefs.getBoolean("strict_full_screen", false)) applyImmersiveMode(true)
         loadInstalledApps()
         applyLanguageToHomeUi()
         refreshPermissionTexts()
@@ -898,7 +899,7 @@ class MainActivity : AppCompatActivity() {
         }
         col.addView(strictTitle)
         addFeatureToggle("strict_block_apps", "Block Apps — حظر التطبيقات المختارة", "Block selected apps", true) { ensureServiceRunningIfNeeded() }
-        addFeatureToggle("strict_full_screen", "ملء الشاشة أثناء التركيز", "Full Screen during focus")
+        addFeatureToggle("strict_full_screen", "ملء الشاشة أثناء التركيز", "Full Screen during focus") { applyImmersiveMode(it) }
         addFeatureToggle("strict_vibration", "اهتزاز عند التنبيهات", "Vibrate on focus alerts")
         addFeatureToggle("strict_block_exit", "تنبيه عند محاولة الخروج من التطبيق", "Warn when leaving the app")
 
@@ -1184,9 +1185,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         val now = System.currentTimeMillis()
-        val focusMs = selectedFocusMinutes * 60L * 1000L
         val pomodoroEnabled = prefs.getBoolean("pomodoro_enabled", false)
         val selectedFocusMinutes = if (pomodoroEnabled) prefs.getInt("pomodoro_focus_minutes", minutes.toInt()).toLong().coerceIn(1L, 180L) else minutes
+        val focusMs = selectedFocusMinutes * 60L * 1000L
         val breaksDisabled = prefs.getBoolean("pomodoro_disable_breaks", false)
         val breakMinutes = prefs.getInt("pomodoro_short_break_minutes", 5).coerceIn(1, 60).toLong()
         val breakMs = if (pomodoroEnabled && !breaksDisabled) breakMinutes * 60L * 1000L else 0L
@@ -1195,7 +1196,7 @@ class MainActivity : AppCompatActivity() {
         prefs.edit()
             .putLong("session_start_time", now)
             .putLong("focus_phase_end_time", now + focusMs)
-            .putLong("pomodoro_break_end_time", if (pomodoroEnabled) totalEnd else 0L)
+            .putLong("pomodoro_break_end_time", if (pomodoroEnabled && !breaksDisabled) totalEnd else 0L)
             .putLong("session_end_time", totalEnd)
             .putLong("break_end_time", 0L)
             .putBoolean("session_break_used", false)
