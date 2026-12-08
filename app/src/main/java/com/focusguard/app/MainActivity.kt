@@ -90,6 +90,7 @@ class MainActivity : AppCompatActivity() {
     private var drawerSection = "apps" // "apps" أو "settings"
     private var showOnlyBlockedInDrawer = false
     private var currentSearchQuery = ""
+    private val whiteNoisePlayer = WhiteNoisePlayer()
 
     private val isEnglish: Boolean
         get() = (prefs.getString("app_lang", "ar") ?: "ar") == "en"
@@ -122,6 +123,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         uiTimer?.cancel()
+        whiteNoisePlayer.stop()
         super.onDestroy()
     }
 
@@ -840,8 +842,122 @@ class MainActivity : AppCompatActivity() {
         }
         col.addView(schedBtn)
 
+        val featureTitle = TextView(this).apply {
+            text = s("مميزات التركيز", "Focus Features")
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, dp(18), 0, dp(8))
+        }
+        col.addView(featureTitle)
+
+        fun addFeatureToggle(key: String, ar: String, en: String, defaultValue: Boolean = false, onChanged: ((Boolean) -> Unit)? = null) {
+            val toggle = CheckBox(this).apply {
+                text = s(ar, en)
+                textSize = 13f
+                setTextColor(Color.WHITE)
+                isChecked = prefs.getBoolean(key, defaultValue)
+                setPadding(0, dp(5), 0, dp(5))
+                setOnCheckedChangeListener { _, checked ->
+                    prefs.edit().putBoolean(key, checked).apply()
+                    onChanged?.invoke(checked)
+                }
+            }
+            col.addView(toggle)
+        }
+
+        addFeatureToggle("white_noise_enabled", "White Noise — صوت ضوضاء هادئة", "White Noise — ambient noise") { enabled ->
+            if (enabled) {
+                try { whiteNoisePlayer.start(prefs.getFloat("white_noise_volume", 0.18f)) }
+                catch (_: Exception) {
+                    prefs.edit().putBoolean("white_noise_enabled", false).apply()
+                    Toast.makeText(this, s("تعذر تشغيل الصوت على هذا الجهاز", "Could not start audio on this device"), Toast.LENGTH_SHORT).show()
+                }
+            } else whiteNoisePlayer.stop()
+        }
+        addFeatureToggle("pomodoro_auto_start_next", "بدء جلسة التركيز التالية تلقائياً", "Auto-start next focus session")
+        addFeatureToggle("pomodoro_auto_start_break", "بدء الاستراحة تلقائياً", "Auto-start break automatically", true)
+        addFeatureToggle("pomodoro_disable_breaks", "إلغاء الاستراحات", "Disable breaks")
+
+        val pomSettings = Button(this).apply {
+            text = s("إعدادات Pomodoro ومدد الاستراحة", "Pomodoro & break durations")
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(Color.parseColor("#1D2438")) }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)).apply { topMargin = dp(6); bottomMargin = dp(8) }
+            setOnClickListener { showPomodoroSettingsDialog() }
+        }
+        col.addView(pomSettings)
+
+        val strictTitle = TextView(this).apply {
+            text = "Strict Mode"
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, dp(16), 0, dp(6))
+        }
+        col.addView(strictTitle)
+        addFeatureToggle("strict_block_apps", "Block Apps — حظر التطبيقات المختارة", "Block selected apps", true) { ensureServiceRunningIfNeeded() }
+        addFeatureToggle("strict_full_screen", "ملء الشاشة أثناء التركيز", "Full Screen during focus")
+        addFeatureToggle("strict_vibration", "اهتزاز عند التنبيهات", "Vibrate on focus alerts")
+        addFeatureToggle("strict_block_exit", "تنبيه عند محاولة الخروج من التطبيق", "Warn when leaving the app")
+
+        col.addView(TextView(this).apply {
+            text = s("قفل الهاتف بالكامل وFlip Phone يحتاجان صلاحيات خاصة، ولن يتم تفعيلهما دون إعداد واضح.", "Full phone lock and Flip Phone require special device/sensor support and are not enabled without explicit setup.")
+            textSize = 11f
+            setTextColor(Color.parseColor("#94A3B8"))
+            setPadding(0, dp(4), 0, dp(12))
+        })
+
+        val timerModeBtn = Button(this).apply {
+            text = s("Timer Mode: عد تنازلي / تصاعدي", "Timer Mode: Count down / count up")
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(Color.parseColor("#1D2438")) }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)).apply { bottomMargin = dp(8) }
+            setOnClickListener {
+                val modes = arrayOf(s("عد تنازلي", "Count down"), s("عد تصاعدي", "Count up"))
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle(s("طريقة المؤقت", "Timer Mode"))
+                    .setSingleChoiceItems(modes, if (prefs.getBoolean("timer_count_up", false)) 1 else 0) { dialog, which ->
+                        prefs.edit().putBoolean("timer_count_up", which == 1).apply()
+                        dialog.dismiss()
+                    }.setNegativeButton(s("إلغاء", "Cancel"), null).show()
+            }
+        }
+        col.addView(timerModeBtn)
+
         drawerContentContainer.addView(scroll)
         refreshPermissionTexts()
+    }
+
+    private fun showPomodoroSettingsDialog() {
+        val focus = EditText(this).apply { inputType = InputType.TYPE_CLASS_NUMBER; setText(prefs.getInt("pomodoro_focus_minutes", 25).toString()) }
+        val shortBreak = EditText(this).apply { inputType = InputType.TYPE_CLASS_NUMBER; setText(prefs.getInt("pomodoro_short_break_minutes", 5).toString()) }
+        val longBreak = EditText(this).apply { inputType = InputType.TYPE_CLASS_NUMBER; setText(prefs.getInt("pomodoro_long_break_minutes", 15).toString()) }
+        val cycles = EditText(this).apply { inputType = InputType.TYPE_CLASS_NUMBER; setText(prefs.getInt("pomodoro_cycles_before_long", 4).toString()) }
+        val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(8), dp(22), dp(4)) }
+        fun addField(label: String, field: EditText) {
+            layout.addView(TextView(this).apply { text = label; setTextColor(Color.WHITE); textSize = 12f })
+            layout.addView(field)
+        }
+        addField(s("مدة التركيز (1-180 دقيقة)", "Focus duration (1-180 min)"), focus)
+        addField(s("الاستراحة القصيرة (1-60)", "Short break (1-60 min)"), shortBreak)
+        addField(s("الاستراحة الطويلة (1-60)", "Long break (1-60 min)"), longBreak)
+        addField(s("الجلسات قبل الطويلة (2-12)", "Sessions before long break (2-12)"), cycles)
+        AlertDialog.Builder(this).setTitle("Pomodoro").setView(layout)
+            .setPositiveButton(s("حفظ", "Save")) { _, _ ->
+                val f = focus.text.toString().toIntOrNull()
+                val sb = shortBreak.text.toString().toIntOrNull()
+                val lb = longBreak.text.toString().toIntOrNull()
+                val cy = cycles.text.toString().toIntOrNull()
+                if (f == null || f !in 1..180 || sb == null || sb !in 1..60 || lb == null || lb !in 1..60 || cy == null || cy !in 2..12) {
+                    Toast.makeText(this, s("راجع القيم المدخلة", "Check the values"), Toast.LENGTH_SHORT).show()
+                } else {
+                    prefs.edit().putInt("pomodoro_focus_minutes", f).putInt("pomodoro_short_break_minutes", sb)
+                        .putInt("pomodoro_long_break_minutes", lb).putInt("pomodoro_cycles_before_long", cy).apply()
+                }
+            }.setNegativeButton(s("إلغاء", "Cancel"), null).show()
     }
 
     private fun refreshPermissionTexts() {
@@ -910,7 +1026,7 @@ class MainActivity : AppCompatActivity() {
 
         val items = listOf(
             Triple("⏳", s("المؤقت", "Timer")) { startFocusSession(25L) },
-            Triple("25", s("ملء الشاشة", "Full Screen")) { startFocusSession(50L) },
+            Triple("25", s("ملء الشاشة", "Full Screen")) { toggleImmersiveMode() },
             Triple("•••", s("المدد", "Durations")) { showQuickSessionDialog() }
         )
 
@@ -944,6 +1060,21 @@ class MainActivity : AppCompatActivity() {
             col.addView(capTv)
             bottomBarRow.addView(col)
         }
+    }
+
+    private fun toggleImmersiveMode() {
+        val enabled = !prefs.getBoolean("strict_full_screen", false)
+        prefs.edit().putBoolean("strict_full_screen", enabled).apply()
+        applyImmersiveMode(enabled)
+        Toast.makeText(this, if (enabled) s("تم تفعيل ملء الشاشة", "Full screen enabled") else s("تم إيقاف ملء الشاشة", "Full screen disabled"), Toast.LENGTH_SHORT).show()
+    }
+
+    private fun applyImmersiveMode(enabled: Boolean) {
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = if (enabled) {
+            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+        } else View.SYSTEM_UI_FLAG_VISIBLE
     }
 
     private fun handlePrimaryAction() {
@@ -1053,9 +1184,12 @@ class MainActivity : AppCompatActivity() {
         }
 
         val now = System.currentTimeMillis()
-        val focusMs = minutes * 60L * 1000L
+        val focusMs = selectedFocusMinutes * 60L * 1000L
         val pomodoroEnabled = prefs.getBoolean("pomodoro_enabled", false)
-        val breakMs = if (pomodoroEnabled) 10L * 60L * 1000L else 0L
+        val selectedFocusMinutes = if (pomodoroEnabled) prefs.getInt("pomodoro_focus_minutes", minutes.toInt()).toLong().coerceIn(1L, 180L) else minutes
+        val breaksDisabled = prefs.getBoolean("pomodoro_disable_breaks", false)
+        val breakMinutes = prefs.getInt("pomodoro_short_break_minutes", 5).coerceIn(1, 60).toLong()
+        val breakMs = if (pomodoroEnabled && !breaksDisabled) breakMinutes * 60L * 1000L else 0L
         val totalEnd = now + focusMs + breakMs
 
         prefs.edit()
@@ -1066,8 +1200,8 @@ class MainActivity : AppCompatActivity() {
             .putLong("break_end_time", 0L)
             .putBoolean("session_break_used", false)
             .putBoolean("pomodoro_break_notified", false)
-            .putLong("last_duration_minutes", minutes)
-            .putLong("active_session_minutes", minutes)
+            .putLong("last_duration_minutes", selectedFocusMinutes)
+            .putLong("active_session_minutes", selectedFocusMinutes)
             .putBoolean("session_counted_complete", false)
             .putBoolean("two_min_alert_sent", false)
             .apply()
