@@ -375,11 +375,11 @@ class FocusBlockerService : Service() {
             val focusMinutes = prefs.getInt("pomodoro_focus_minutes", 25).coerceIn(1, 180).toLong()
             val breaksDisabled = prefs.getBoolean("pomodoro_disable_breaks", false)
             val autoBreak = prefs.getBoolean("pomodoro_auto_start_break", true)
-            val breakMinutes = if (isLongBreak) {
+            val breakMinutes = (if (isLongBreak) {
                 prefs.getInt("pomodoro_long_break_minutes", 15)
             } else {
                 prefs.getInt("pomodoro_short_break_minutes", 5)
-            }.coerceIn(1, 60).toLong()
+            }).coerceIn(1, 60).toLong()
             val breakMs = if (breaksDisabled || !autoBreak) 0L else breakMinutes * 60_000L
             val nextStart = nowMs
             val nextFocusEnd = nextStart + focusMinutes * 60_000L
