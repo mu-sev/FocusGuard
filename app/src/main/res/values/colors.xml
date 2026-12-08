@@ -1,0 +1,9 @@
+<resources>
+    <color name="bg_black">#07080B</color>
+    <color name="card_dark">#12141A</color>
+    <color name="accent_red">#EF4444</color>
+    <color name="accent_green">#22C55E</color>
+    <color name="text_primary">#F8FAFC</color>
+    <color name="text_muted">#94A3B8</color>
+    <color name="ic_launcher_background">#07080B</color>
+</resources>
