@@ -88,7 +88,8 @@ class MainActivity : AppCompatActivity() {
     private var allApps: List<InstalledAppItem> = emptyList()
     private val selectedPackages = mutableSetOf<String>()
     private var uiTimer: CountDownTimer? = null
-    private var drawerSection = "apps" // "apps" أو "settings"
+    private var drawerSection = "apps" // apps or settings
+    private var settingsPage = "home"
     private var showOnlyBlockedInDrawer = false
     private var currentSearchQuery = ""
     private val whiteNoisePlayer = WhiteNoisePlayer()
@@ -713,254 +714,239 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun buildSettingsDrawerView() {
-        val scroll = ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                0,
-                1f
+        if (settingsPage == "home") {
+            val scroll = ScrollView(this)
+            val content = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, dp(4), 0, dp(16))
+            }
+            scroll.addView(content)
+            content.addView(TextView(this).apply {
+                text = s("إعدادات FocusGuard", "FocusGuard Settings")
+                textSize = 20f
+                setTextColor(Color.WHITE)
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(4), dp(8), dp(4), dp(4))
+            })
+            content.addView(TextView(this).apply {
+                text = s("كل حاجة في مكانها، من غير قوائم متكدسة", "Everything organized in its own place")
+                textSize = 12f
+                setTextColor(Color.parseColor("#A9A5C5"))
+                setPadding(dp(4), 0, dp(4), dp(16))
+            })
+            val entries = listOf(
+                Triple("timer", "⏱", s("التركيز والمؤقت", "Focus & Timer")) ,
+                Triple("schedule", "▦", s("الجدولة التلقائية", "Automatic Schedule")),
+                Triple("language", "文", s("اللغة والمظهر", "Language & Appearance")),
+                Triple("permissions", "◇", s("الأذونات والخصوصية", "Permissions & Privacy")),
+                Triple("behavior", "⚙", s("سلوك التطبيق", "App Behavior"))
             )
+            for ((key, symbol, label) in entries) {
+                val card = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(16).toFloat()
+                        setColor(Color.parseColor("#1C2038"))
+                        setStroke(dp(1), Color.parseColor("#343052"))
+                    }
+                    setPadding(dp(16), dp(16), dp(16), dp(16))
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { bottomMargin = dp(10) }
+                    setOnClickListener { settingsPage = key; renderDrawerContent() }
+                }
+                val icon = TextView(this).apply {
+                    text = symbol
+                    textSize = 22f
+                    setTextColor(Color.parseColor("#C4B5FD"))
+                    gravity = Gravity.CENTER
+                    layoutParams = LinearLayout.LayoutParams(dp(42), dp(42))
+                }
+                val title = TextView(this).apply {
+                    text = label
+                    textSize = 15f
+                    setTextColor(Color.WHITE)
+                    typeface = Typeface.DEFAULT_BOLD
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    setPadding(dp(10), 0, dp(8), 0)
+                }
+                val arrow = TextView(this).apply {
+                    text = if (isEnglish) "›" else "‹"
+                    textSize = 24f
+                    setTextColor(Color.parseColor("#A99BE8"))
+                }
+                card.addView(icon); card.addView(title); card.addView(arrow)
+                content.addView(card)
+            }
+            drawerContentContainer.addView(scroll)
+            return
         }
-        val col = LinearLayout(this).apply {
+
+        val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
         }
+        val back = TextView(this).apply {
+            text = s("‹  رجوع للإعدادات", "‹  Back to settings")
+            textSize = 14f
+            setTextColor(Color.parseColor("#C4B5FD"))
+            setPadding(dp(4), dp(8), dp(4), dp(14))
+            setOnClickListener { settingsPage = "home"; renderDrawerContent() }
+        }
+        page.addView(back)
+        val scroll = ScrollView(this)
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 0, 0, dp(18))
+        }
         scroll.addView(col)
+        page.addView(scroll, LinearLayout.LayoutParams( ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        // قسم اللغة
-        val langTitle = TextView(this).apply {
-            text = s("اللغة", "Language")
-            textSize = 14f
-            setTextColor(Color.WHITE)
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, 0, 0, dp(8))
+        fun heading(ar: String, en: String) {
+            col.addView(TextView(this).apply {
+                text = s(ar, en); textSize = 18f; setTextColor(Color.WHITE)
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(4), dp(4), dp(4), dp(14))
+            })
         }
-        col.addView(langTitle)
-
-        val langRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(18) }
-        }
-
-        val arBtn = Button(this).apply {
-            text = "العربية"
-            textSize = 12f
-            setTextColor(Color.WHITE)
-            background = GradientDrawable().apply {
-                cornerRadius = dp(10).toFloat()
-                setColor(if (!isEnglish) Color.parseColor("#51458A") else Color.parseColor("#19172F"))
-            }
-            layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(6) }
-            setOnClickListener {
-                prefs.edit().putString("app_lang", "ar").apply()
-                applyLanguageToHomeUi()
-                renderDrawerContent()
-            }
-        }
-
-        val enBtn = Button(this).apply {
-            text = "English"
-            textSize = 12f
-            setTextColor(Color.WHITE)
-            background = GradientDrawable().apply {
-                cornerRadius = dp(10).toFloat()
-                setColor(if (isEnglish) Color.parseColor("#51458A") else Color.parseColor("#19172F"))
-            }
-            layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f)
-            setOnClickListener {
-                prefs.edit().putString("app_lang", "en").apply()
-                applyLanguageToHomeUi()
-                renderDrawerContent()
-            }
-        }
-
-        langRow.addView(arBtn)
-        langRow.addView(enBtn)
-        col.addView(langRow)
-
-        // قسم الأذونات
-        val permTitle = TextView(this).apply {
-            text = s("الأذونات", "Permissions")
-            textSize = 14f
-            setTextColor(Color.WHITE)
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, 0, 0, dp(8))
-        }
-        col.addView(permTitle)
-
-        usagePermTv = TextView(this).apply {
-            textSize = 12f
-            setPadding(0, dp(6), 0, dp(10))
-            setOnClickListener { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
-        }
-        col.addView(usagePermTv)
-
-        overlayPermTv = TextView(this).apply {
-            textSize = 12f
-            setPadding(0, dp(6), 0, dp(10))
-            setOnClickListener {
-                startActivity(
-                    Intent(
-                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        Uri.parse("package:$packageName")
-                    )
-                )
-            }
-        }
-        col.addView(overlayPermTv)
-
-        batteryPermTv = TextView(this).apply {
-            textSize = 12f
-            setPadding(0, dp(6), 0, dp(16))
-            setOnClickListener {
-                try {
-                    startActivity(
-                        Intent(
-                            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                            Uri.parse("package:$packageName")
-                        )
-                    )
-                } catch (_: Exception) {
-                    startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+        fun cardRow(view: View) {
+            val wrapper = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(14).toFloat()
+                    setColor(Color.parseColor("#1B2037"))
+                    setStroke(dp(1), Color.parseColor("#30304F"))
                 }
+                setPadding(dp(14), dp(10), dp(14), dp(10))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(8) }
             }
+            wrapper.addView(view); col.addView(wrapper)
         }
-        col.addView(batteryPermTv)
-
-        // مفاتيح سريعة إضافية داخل الإعدادات (بومودورو + جدول تلقائي)
-        val pomEnabled = prefs.getBoolean("pomodoro_enabled", false)
-        val pomBtn = Button(this).apply {
-            text = if (pomEnabled) s("بومودورو: مفعل", "Pomodoro: ON") else s("بومودورو: متوقف", "Pomodoro: OFF")
-            textSize = 12f
-            setTextColor(Color.WHITE)
-            background = GradientDrawable().apply {
-                cornerRadius = dp(10).toFloat()
-                setColor(Color.parseColor("#1D2438"))
-            }
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(40)
-            ).apply { bottomMargin = dp(8) }
-            setOnClickListener {
-                val next = !prefs.getBoolean("pomodoro_enabled", false)
-                prefs.edit().putBoolean("pomodoro_enabled", next).apply()
-                renderDrawerContent()
-            }
-        }
-        col.addView(pomBtn)
-
-        val schedEnabled = prefs.getBoolean("schedule_enabled", false)
-        val schedBtn = Button(this).apply {
-            text = if (schedEnabled) s("الجدول التلقائي: مفعل", "Auto Schedule: ON") else s("الجدول التلقائي: متوقف", "Auto Schedule: OFF")
-            textSize = 12f
-            setTextColor(Color.WHITE)
-            background = GradientDrawable().apply {
-                cornerRadius = dp(10).toFloat()
-                setColor(Color.parseColor("#1D2438"))
-            }
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(40)
-            )
-            setOnClickListener {
-                val next = !prefs.getBoolean("schedule_enabled", false)
-                prefs.edit().putBoolean("schedule_enabled", next).apply()
-                ensureServiceRunningIfNeeded()
-                renderDrawerContent()
-            }
-        }
-        col.addView(schedBtn)
-
-        val featureTitle = TextView(this).apply {
-            text = s("مميزات التركيز", "Focus Features")
-            textSize = 14f
-            setTextColor(Color.WHITE)
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, dp(18), 0, dp(8))
-        }
-        col.addView(featureTitle)
-
-        fun addFeatureToggle(key: String, ar: String, en: String, defaultValue: Boolean = false, onChanged: ((Boolean) -> Unit)? = null) {
-            val toggle = CheckBox(this).apply {
-                text = s(ar, en)
-                textSize = 13f
-                setTextColor(Color.WHITE)
+        fun addToggle(key: String, ar: String, en: String, defaultValue: Boolean = false, onChanged: ((Boolean) -> Unit)? = null) {
+            val toggle = android.widget.Switch(this).apply {
+                text = s(ar, en); textSize = 13f; setTextColor(Color.WHITE)
                 isChecked = prefs.getBoolean(key, defaultValue)
-                setPadding(0, dp(5), 0, dp(5))
                 setOnCheckedChangeListener { _, checked ->
                     prefs.edit().putBoolean(key, checked).apply()
                     onChanged?.invoke(checked)
                 }
             }
-            col.addView(toggle)
+            cardRow(toggle)
         }
 
-        addFeatureToggle("white_noise_enabled", "White Noise — صوت ضوضاء هادئة", "White Noise — ambient noise") { enabled ->
-            if (enabled) {
-                try { whiteNoisePlayer.start(prefs.getFloat("white_noise_volume", 0.18f)) }
-                catch (_: Exception) {
-                    prefs.edit().putBoolean("white_noise_enabled", false).apply()
-                    Toast.makeText(this, s("تعذر تشغيل الصوت على هذا الجهاز", "Could not start audio on this device"), Toast.LENGTH_SHORT).show()
+        when (settingsPage) {
+            "language" -> {
+                heading("اللغة والمظهر", "Language & Appearance")
+                col.addView(TextView(this).apply {
+                    text = s("لغة التطبيق", "App language"); textSize = 14f
+                    setTextColor(Color.parseColor("#C4B5FD")); setPadding(4, dp(6), 4, dp(8))
+                })
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                for ((code, label) in listOf("ar" to "العربية", "en" to "ENGLISH")) {
+                    val b = Button(this).apply {
+                        text = label; setTextColor(Color.WHITE); textSize = 13f
+                        background = GradientDrawable().apply {
+                            cornerRadius = dp(12).toFloat()
+                            setColor(if ((prefs.getString("app_lang", "ar") ?: "ar") == code) Color.parseColor("#51458A") else Color.parseColor("#25223F"))
+                        }
+                        layoutParams = LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginEnd = dp(6) }
+                        setOnClickListener {
+                            prefs.edit().putString("app_lang", code).apply()
+                            applyLanguageToHomeUi(); settingsPage = "language"; renderDrawerContent()
+                        }
+                    }
+                    row.addView(b)
                 }
-            } else whiteNoisePlayer.stop()
-        }
-        addFeatureToggle("pomodoro_auto_start_next", "بدء جلسة التركيز التالية تلقائياً", "Auto-start next focus session")
-        addFeatureToggle("pomodoro_auto_start_break", "بدء الاستراحة تلقائياً", "Auto-start break automatically", true)
-        addFeatureToggle("pomodoro_disable_breaks", "إلغاء الاستراحات", "Disable breaks")
-
-        val pomSettings = Button(this).apply {
-            text = s("إعدادات Pomodoro ومدد الاستراحة", "Pomodoro & break durations")
-            textSize = 12f
-            setTextColor(Color.WHITE)
-            background = GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(Color.parseColor("#1D2438")) }
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)).apply { topMargin = dp(6); bottomMargin = dp(8) }
-            setOnClickListener { showPomodoroSettingsDialog() }
-        }
-        col.addView(pomSettings)
-
-        val strictTitle = TextView(this).apply {
-            text = "Strict Mode"
-            textSize = 14f
-            setTextColor(Color.WHITE)
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, dp(16), 0, dp(6))
-        }
-        col.addView(strictTitle)
-        addFeatureToggle("strict_block_apps", "Block Apps — حظر التطبيقات المختارة", "Block selected apps", true) { ensureServiceRunningIfNeeded() }
-        addFeatureToggle("strict_full_screen", "ملء الشاشة أثناء التركيز", "Full Screen during focus") { applyImmersiveMode(it) }
-        addFeatureToggle("strict_vibration", "اهتزاز عند التنبيهات", "Vibrate on focus alerts")
-        addFeatureToggle("strict_block_exit", "تنبيه عند محاولة الخروج من التطبيق", "Warn when leaving the app")
-        addFeatureToggle("floating_timer_enabled", "Floating Pomodoro Timer — مؤقت عائم", "Floating Pomodoro Timer") {
-            ensureServiceRunningIfNeeded()
-        }
-
-        col.addView(TextView(this).apply {
-            text = s("قفل الهاتف بالكامل وFlip Phone يحتاجان صلاحيات خاصة، ولن يتم تفعيلهما دون إعداد واضح.", "Full phone lock and Flip Phone require special device/sensor support and are not enabled without explicit setup.")
-            textSize = 11f
-            setTextColor(Color.parseColor("#94A3B8"))
-            setPadding(0, dp(4), 0, dp(12))
-        })
-
-        val timerModeBtn = Button(this).apply {
-            text = s("Timer Mode: عد تنازلي / تصاعدي", "Timer Mode: Count down / count up")
-            textSize = 12f
-            setTextColor(Color.WHITE)
-            background = GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(Color.parseColor("#1D2438")) }
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)).apply { bottomMargin = dp(8) }
-            setOnClickListener {
-                val modes = arrayOf(s("عد تنازلي", "Count down"), s("عد تصاعدي", "Count up"))
-                AlertDialog.Builder(this@MainActivity)
-                    .setTitle(s("طريقة المؤقت", "Timer Mode"))
-                    .setSingleChoiceItems(modes, if (prefs.getBoolean("timer_count_up", false)) 1 else 0) { dialog, which ->
-                        prefs.edit().putBoolean("timer_count_up", which == 1).apply()
-                        dialog.dismiss()
-                    }.setNegativeButton(s("إلغاء", "Cancel"), null).show()
+                col.addView(row)
+                col.addView(TextView(this).apply {
+                    text = s("الثيم الحالي: Midnight Flow", "Current theme: Midnight Flow")
+                    textSize = 13f; setTextColor(Color.parseColor("#A9A5C5"))
+                    setPadding(4, dp(18), 4, dp(8))
+                })
+            }
+            "permissions" -> {
+                heading("الأذونات والخصوصية", "Permissions & Privacy")
+                usagePermTv = TextView(this).apply {
+                    textSize = 13f; setPadding(dp(6), dp(12), dp(6), dp(12))
+                    setOnClickListener { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
+                }
+                overlayPermTv = TextView(this).apply {
+                    textSize = 13f; setPadding(dp(6), dp(12), dp(6), dp(12))
+                    setOnClickListener { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) }
+                }
+                batteryPermTv = TextView(this).apply {
+                    textSize = 13f; setPadding(dp(6), dp(12), dp(6), dp(12))
+                    setOnClickListener {
+                        try { startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) }
+                        catch (_: Exception) { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+                    }
+                }
+                cardRow(usagePermTv!!); cardRow(overlayPermTv!!); cardRow(batteryPermTv!!)
+                col.addView(TextView(this).apply {
+                    text = s("FocusGuard يستخدم هذه الصلاحيات لمراقبة جلسات التركيز وعرض شاشة الحظر والمؤقت. يمكنك مراجعة كل صلاحية أو إيقافها من إعدادات النظام.", "FocusGuard uses these permissions for focus-session monitoring and its blocker/timer overlay. You can review or revoke each permission in Android settings.")
+                    textSize = 12f; setTextColor(Color.parseColor("#A9A5C5"))
+                    setPadding(dp(6), dp(8), dp(6), dp(8))
+                })
+            }
+            "schedule" -> {
+                heading("الجدولة التلقائية", "Automatic Schedule")
+                addToggle("schedule_enabled", "تفعيل الجدول التلقائي", "Enable automatic schedule") { ensureServiceRunningIfNeeded() }
+                col.addView(TextView(this).apply {
+                    text = s("تعديل أوقات وأيام الجدول من شاشة الجدولة الحالية.", "Edit schedule days and times from the existing schedule screen.")
+                    textSize = 12f; setTextColor(Color.parseColor("#A9A5C5")); setPadding(dp(6), dp(8), dp(6), dp(8))
+                })
+                val status = Button(this).apply {
+                    text = s("فتح إعدادات الجدول", "Open schedule settings")
+                    setTextColor(Color.WHITE)
+                    background = GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(Color.parseColor("#39315F")) }
+                    setOnClickListener { showScheduleDialog() }
+                }
+                cardRow(status)
+            }
+            "timer" -> {
+                heading("التركيز والمؤقت", "Focus & Timer")
+                addToggle("pomodoro_enabled", "تفعيل نظام Pomodoro", "Enable Pomodoro")
+                addToggle("pomodoro_auto_start_next", "بدء جلسة التركيز التالية تلقائياً", "Auto-start next focus session")
+                addToggle("pomodoro_auto_start_break", "بدء الاستراحة تلقائياً", "Auto-start breaks automatically", true)
+                addToggle("pomodoro_disable_breaks", "إلغاء الاستراحات", "Disable breaks")
+                addToggle("white_noise_enabled", "صوت ضوضاء هادئة", "White Noise") { enabled ->
+                    if (enabled) try { whiteNoisePlayer.start(prefs.getFloat("white_noise_volume", 0.18f)) }
+                    catch (_: Exception) { prefs.edit().putBoolean("white_noise_enabled", false).apply() }
+                    else whiteNoisePlayer.stop()
+                }
+                val pom = Button(this).apply {
+                    text = s("إعدادات Pomodoro ومدد الاستراحة", "Pomodoro & break durations")
+                    setTextColor(Color.WHITE)
+                    background = GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(Color.parseColor("#39315F")) }
+                    setOnClickListener { showPomodoroSettingsDialog() }
+                }
+                cardRow(pom)
+                val mode = Button(this).apply {
+                    text = s("طريقة المؤقت: عد تنازلي / تصاعدي", "Timer mode: Count down / Count up")
+                    setTextColor(Color.WHITE)
+                    background = GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(Color.parseColor("#39315F")) }
+                    setOnClickListener {
+                        val modes = arrayOf(s("عد تنازلي", "Count down"), s("عد تصاعدي", "Count up"))
+                        AlertDialog.Builder(this@MainActivity).setTitle(s("طريقة المؤقت", "Timer mode"))
+                            .setSingleChoiceItems(modes, if (prefs.getBoolean("timer_count_up", false)) 1 else 0) { dialog, which ->
+                                prefs.edit().putBoolean("timer_count_up", which == 1).apply(); dialog.dismiss()
+                            }.setNegativeButton(s("إلغاء", "Cancel"), null).show()
+                    }
+                }
+                cardRow(mode)
+            }
+            "behavior" -> {
+                heading("سلوك التطبيق", "App Behavior")
+                addToggle("strict_block_apps", "حظر التطبيقات المختارة", "Block selected apps", true) { ensureServiceRunningIfNeeded() }
+                addToggle("strict_full_screen", "ملء الشاشة أثناء التركيز", "Full Screen during focus") { applyImmersiveMode(it) }
+                addToggle("strict_vibration", "اهتزاز عند التنبيهات", "Vibrate on focus alerts")
+                addToggle("strict_block_exit", "تنبيه عند محاولة الخروج", "Warn when leaving the app")
+                addToggle("floating_timer_enabled", "المؤقت العائم", "Floating Pomodoro Timer") { ensureServiceRunningIfNeeded() }
             }
         }
-        col.addView(timerModeBtn)
-
-        drawerContentContainer.addView(scroll)
+        drawerContentContainer.addView(page)
         refreshPermissionTexts()
     }
 
