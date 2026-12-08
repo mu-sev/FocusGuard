@@ -59,7 +59,7 @@ class BlockedActivity : AppCompatActivity() {
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setBackgroundColor(Color.parseColor("#07080B"))
+            setBackgroundColor(Color.parseColor("#090A18"))
             setPadding(48, 56, 48, 56)
         }
 
@@ -73,7 +73,7 @@ class BlockedActivity : AppCompatActivity() {
         val title = TextView(this).apply {
             text = "ممنوع الفتح وقت التركيز!"
             textSize = 22f
-            setTextColor(Color.parseColor("#EF4444"))
+            setTextColor(Color.parseColor("#B69CFF"))
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             setPadding(0, 16, 0, 6)
@@ -93,7 +93,7 @@ class BlockedActivity : AppCompatActivity() {
         val pkgLabel = TextView(this).apply {
             text = blockedPkg
             textSize = 11f
-            setTextColor(Color.parseColor("#64748B"))
+            setTextColor(Color.parseColor("#9992B8"))
             gravity = Gravity.CENTER
             setPadding(0, 0, 0, 18)
         }
@@ -113,7 +113,7 @@ class BlockedActivity : AppCompatActivity() {
             val goalHeader = TextView(this).apply {
                 text = "🎯 هدف جلستك الحالية:"
                 textSize = 12f
-                setTextColor(Color.parseColor("#FCA5A5"))
+                setTextColor(Color.parseColor("#C4B5FD"))
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
             }
@@ -153,7 +153,7 @@ class BlockedActivity : AppCompatActivity() {
 
         infoText = TextView(this).apply {
             textSize = 14f
-            setTextColor(Color.parseColor("#CBD5E1"))
+            setTextColor(Color.parseColor("#D7D2EA"))
             gravity = Gravity.CENTER
             setPadding(0, 0, 0, 28)
         }
