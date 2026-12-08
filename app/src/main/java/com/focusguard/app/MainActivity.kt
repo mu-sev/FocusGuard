@@ -1204,13 +1204,16 @@ class MainActivity : AppCompatActivity() {
         val breakMinutes = prefs.getInt("pomodoro_short_break_minutes", 5).coerceIn(1, 60).toLong()
         // Keep the focus countdown equal to the selected minutes. A break must not
         // be added to this timer's duration.
-        val totalEnd = now + focusMs
+        val focusEnd = now + focusMs
+        val pomodoroBreakEnd = if (pomodoroEnabled && !breaksDisabled) {
+            focusEnd + breakMinutes * 60L * 1000L
+        } else 0L
 
         prefs.edit()
             .putLong("session_start_time", now)
-            .putLong("focus_phase_end_time", now + focusMs)
-            .putLong("pomodoro_break_end_time", if (pomodoroEnabled && !breaksDisabled) totalEnd else 0L)
-            .putLong("session_end_time", totalEnd)
+            .putLong("focus_phase_end_time", focusEnd)
+            .putLong("pomodoro_break_end_time", pomodoroBreakEnd)
+            .putLong("session_end_time", focusEnd)
             .putLong("break_end_time", 0L)
             .putBoolean("session_break_used", false)
             .putBoolean("pomodoro_break_notified", false)
