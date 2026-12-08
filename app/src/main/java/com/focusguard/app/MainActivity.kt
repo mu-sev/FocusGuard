@@ -231,8 +231,8 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER
             background = GradientDrawable().apply {
                 cornerRadius = dp(24).toFloat()
-                setColor(Color.parseColor("#5559668A"))
-                setStroke(dp(1), Color.parseColor("#44FFFFFF"))
+                setColor(Color.parseColor("#553B326B"))
+                setStroke(dp(1), Color.parseColor("#668F7BDA"))
             }
             setPadding(dp(24), dp(10), dp(24), dp(10))
             val lp = LinearLayout.LayoutParams(
@@ -346,7 +346,7 @@ class MainActivity : AppCompatActivity() {
         // 2. القائمة الجانبية (تحتوي على التطبيقات + الإعدادات + اللغة + الأذونات)
         val drawerPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#111522"))
+            setBackgroundColor(Color.parseColor("#11112A"))
             setPadding(dp(18), dp(24), dp(18), dp(24))
             val lp = DrawerLayout.LayoutParams(
                 dp(310).coerceAtMost(resources.displayMetrics.widthPixels - dp(40)),
@@ -397,7 +397,7 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.WHITE)
             background = GradientDrawable().apply {
                 cornerRadius = dp(12).toFloat()
-                setColor(Color.parseColor("#252C42"))
+                setColor(Color.parseColor("#292447"))
             }
             layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f).apply {
                 marginEnd = dp(6)
@@ -413,7 +413,7 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.WHITE)
             background = GradientDrawable().apply {
                 cornerRadius = dp(12).toFloat()
-                setColor(Color.parseColor("#252C42"))
+                setColor(Color.parseColor("#292447"))
             }
             layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f).apply {
                 marginStart = dp(6)
@@ -506,7 +506,7 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.WHITE)
             background = GradientDrawable().apply {
                 cornerRadius = dp(10).toFloat()
-                setColor(if (!showOnlyBlockedInDrawer) Color.parseColor("#3B4666") else Color.parseColor("#1B2133"))
+                setColor(if (!showOnlyBlockedInDrawer) Color.parseColor("#51458A") else Color.parseColor("#19172F"))
             }
             layoutParams = LinearLayout.LayoutParams(0, dp(34), 1f).apply { marginEnd = dp(6) }
             setOnClickListener {
@@ -521,7 +521,7 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.parseColor("#FCA5A5"))
             background = GradientDrawable().apply {
                 cornerRadius = dp(10).toFloat()
-                setColor(if (showOnlyBlockedInDrawer) Color.parseColor("#3B4666") else Color.parseColor("#1B2133"))
+                setColor(if (showOnlyBlockedInDrawer) Color.parseColor("#51458A") else Color.parseColor("#19172F"))
             }
             layoutParams = LinearLayout.LayoutParams(0, dp(34), 1f)
             setOnClickListener {
@@ -728,7 +728,7 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.WHITE)
             background = GradientDrawable().apply {
                 cornerRadius = dp(10).toFloat()
-                setColor(if (!isEnglish) Color.parseColor("#3B4666") else Color.parseColor("#1B2133"))
+                setColor(if (!isEnglish) Color.parseColor("#51458A") else Color.parseColor("#19172F"))
             }
             layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(6) }
             setOnClickListener {
@@ -744,7 +744,7 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.WHITE)
             background = GradientDrawable().apply {
                 cornerRadius = dp(10).toFloat()
-                setColor(if (isEnglish) Color.parseColor("#3B4666") else Color.parseColor("#1B2133"))
+                setColor(if (isEnglish) Color.parseColor("#51458A") else Color.parseColor("#19172F"))
             }
             layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f)
             setOnClickListener {
@@ -1533,16 +1533,16 @@ private class MountainNightBackdropView(context: Context) : View(context) {
             lineTo(w, horizonY)
             close()
         }
-        mountainPaint.color = Color.parseColor("#252942")
+        mountainPaint.color = Color.parseColor("#292344")
         canvas.drawPath(peakPath, mountainPaint)
 
         // بحيرة ليلية منخفضة
         waterPaint.shader = LinearGradient(
             0f, horizonY, 0f, h,
             intArrayOf(
-                Color.parseColor("#28304A"),
-                Color.parseColor("#181E30"),
-                Color.parseColor("#0D111C")
+                Color.parseColor("#312B55"),
+                Color.parseColor("#1B1936"),
+                Color.parseColor("#090A18")
             ),
             null,
             Shader.TileMode.CLAMP
@@ -1674,12 +1674,12 @@ private class RadialTimerDialView(context: Context) : View(context) {
         strokeCap = Paint.Cap.ROUND
     }
     private val pointerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#EF3B2D")
+        color = Color.parseColor("#B69CFF")
         strokeWidth = 5f
         strokeCap = Paint.Cap.ROUND
     }
     private val highlightArcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#44EF3B2D")
+        color = Color.parseColor("#55A78BFA")
         style = Paint.Style.STROKE
         strokeWidth = 22f
     }
@@ -1700,9 +1700,9 @@ private class RadialTimerDialView(context: Context) : View(context) {
             val angleDeg = -90.0 + (i * 360.0 / ticks)
             val rad = angleDeg * PI / 180.0
             tickPaint.color = if (i <= activeTicks) {
-                Color.parseColor("#DDE4FF")
+                Color.parseColor("#E9DDFF")
             } else {
-                Color.parseColor("#55A8B2D8")
+                Color.parseColor("#554D4778")
             }
             val x1 = cx + (innerR * cos(rad)).toFloat()
             val y1 = cy + (innerR * sin(rad)).toFloat()
