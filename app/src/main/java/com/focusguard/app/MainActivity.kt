@@ -8,9 +8,12 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorFilter
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
@@ -43,7 +46,6 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.GravityCompat
 import androidx.drawerlayout.widget.DrawerLayout
-import java.util.Calendar
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
@@ -360,14 +362,32 @@ class MainActivity : AppCompatActivity() {
             layoutParams = lp
         }
 
+        val drawerTitleRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(14) }
+        }
+
+        val drawerIconIv = ImageView(this).apply {
+            setImageDrawable(CrescentNightDrawable(dp(26), dp(26)))
+            layoutParams = LinearLayout.LayoutParams(dp(26), dp(26)).apply {
+                marginEnd = dp(10)
+            }
+        }
+
         val drawerHeader = TextView(this).apply {
             text = "FocusGuard"
             textSize = 20f
             setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, 0, 0, dp(14))
         }
-        drawerPanel.addView(drawerHeader)
+
+        drawerTitleRow.addView(drawerIconIv)
+        drawerTitleRow.addView(drawerHeader)
+        drawerPanel.addView(drawerTitleRow)
 
         // تبويبات القائمة الجانبية: التطبيقات | الإعدادات
         val tabsRow = LinearLayout(this).apply {
@@ -427,9 +447,6 @@ class MainActivity : AppCompatActivity() {
         drawerLayout.addView(drawerPanel)
         setContentView(drawerLayout)
 
-        // تحديث عناوين التبويبين بعد الإنشاء
-        tabAppsBtn.tag = "apps"
-        tabSettingsBtn.tag = "settings"
         refreshDrawerTabLabels(tabAppsBtn, tabSettingsBtn)
     }
 
@@ -882,11 +899,37 @@ class MainActivity : AppCompatActivity() {
         btnAddMinute.text = s("+1 دقيقة", "+1 minute")
 
         bottomBarRow.removeAllViews()
+
+        // العنصر الأول يستخدم أيقونة الهلال المزدوج المرسومة مباشرة
+        val moonCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            setOnClickListener { startBreakMinutes(5L) }
+        }
+        val moonIv = CrescentNightIconView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(24), dp(24))
+        }
+        val moonCap = TextView(this).apply {
+            text = s("راحة 5د", "5m Break")
+            textSize = 10f
+            setTextColor(Color.parseColor("#CBD5E1"))
+            gravity = Gravity.CENTER
+            val lp = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            lp.topMargin = dp(4)
+            layoutParams = lp
+        }
+        moonCol.addView(moonIv)
+        moonCol.addView(moonCap)
+        bottomBarRow.addView(moonCol)
+
         val items = listOf(
-            Triple("🧘", s("وضع صارم", "Strict Mode")) { showQuickSessionDialog() },
-            Triple("⏳", s("المؤقت", "Timer Mode")) { startFocusSession(25L) },
+            Triple("⏳", s("المؤقت", "Timer")) { startFocusSession(25L) },
             Triple("25", s("ملء الشاشة", "Full Screen")) { startFocusSession(50L) },
-            Triple("🎵", s("راحة 5د", "5m Break")) { startBreakMinutes(5L) }
+            Triple("•••", s("المدد", "Durations")) { showQuickSessionDialog() }
         )
 
         for ((symbol, label, action) in items) {
@@ -1117,7 +1160,6 @@ class MainActivity : AppCompatActivity() {
         val now = System.currentTimeMillis()
         val endTime = prefs.getLong("session_end_time", 0L)
         val startTime = prefs.getLong("session_start_time", now)
-        val breakEnd = prefs.getLong("break_end_time", 0L)
 
         if (endTime > now) {
             val remSec = ((endTime - now) / 1000L).coerceAtLeast(0L)
@@ -1211,6 +1253,93 @@ class MainActivity : AppCompatActivity() {
             .setNegativeButton(s("إلغاء", "Cancel"), null)
             .show()
     }
+}
+
+/**
+ * رسم أيقونة الهلال المزاح مع الخط الكحلي بنفس أسلوب الصورة المرفقة
+ */
+private fun drawCrescentNightIcon(canvas: Canvas, left: Float, top: Float, width: Float, height: Float) {
+    val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#9BA9E0")
+        style = Paint.Style.FILL
+    }
+    val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#16193B")
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+        strokeWidth = (minOf(width, height) * 0.10f).coerceAtLeast(2f)
+    }
+
+    // الهلال الخلفي الأزرق الفاتح
+    val moonRect = RectF(
+        left + width * 0.22f,
+        top + height * 0.14f,
+        left + width * 0.94f,
+        top + height * 0.92f
+    )
+    val cutoutRect = RectF(
+        left + width * 0.36f,
+        top + height * 0.06f,
+        left + width * 1.06f,
+        top + height * 0.78f
+    )
+    val moonPath = Path().apply {
+        addOval(moonRect, Path.Direction.CW)
+    }
+    val cutoutPath = Path().apply {
+        addOval(cutoutRect, Path.Direction.CW)
+    }
+    moonPath.op(cutoutPath, Path.Op.DIFFERENCE)
+    canvas.drawPath(moonPath, fillPaint)
+
+    // الخط الكحلي الخارجي والداخلي للهلال
+    val outerArc = RectF(
+        left + width * 0.10f,
+        top + height * 0.08f,
+        left + width * 0.88f,
+        top + height * 0.88f
+    )
+    canvas.drawArc(outerArc, 38f, 225f, false, strokePaint)
+
+    val innerArc = RectF(
+        left + width * 0.28f,
+        top + height * 0.22f,
+        left + width * 0.90f,
+        top + height * 0.80f
+    )
+    canvas.drawArc(innerArc, 15f, 155f, false, strokePaint)
+}
+
+private class CrescentNightIconView(context: Context) : View(context) {
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        drawCrescentNightIcon(canvas, 0f, 0f, width.toFloat(), height.toFloat())
+    }
+}
+
+private class CrescentNightDrawable(
+    private val wPx: Int,
+    private val hPx: Int
+) : Drawable() {
+    override fun draw(canvas: Canvas) {
+        val b = bounds
+        drawCrescentNightIcon(
+            canvas,
+            b.left.toFloat(),
+            b.top.toFloat(),
+            b.width().toFloat(),
+            b.height().toFloat()
+        )
+    }
+
+    override fun getIntrinsicWidth(): Int = wPx
+    override fun getIntrinsicHeight(): Int = hPx
+    override fun setAlpha(alpha: Int) = Unit
+    override fun setColorFilter(colorFilter: ColorFilter?) = Unit
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+    override fun getBounds(): Rect = super.getBounds()
 }
 
 /**
@@ -1319,7 +1448,6 @@ private class RadialTimerDialView(context: Context) : View(context) {
         val outerR = (minOf(width, height) / 2f) - 14f
         val innerR = outerR - 14f
 
-        // ظل خفيف للقطاع العلوي النشط
         val arcRect = RectF(cx - outerR + 4f, cy - outerR + 4f, cx + outerR - 4f, cy + outerR - 4f)
         canvas.drawArc(arcRect, -110f, 45f, false, highlightArcPaint)
 
@@ -1340,7 +1468,6 @@ private class RadialTimerDialView(context: Context) : View(context) {
             canvas.drawLine(x1, y1, x2, y2, tickPaint)
         }
 
-        // مؤشر أحمر مائل للأعلى شبيه بالصورة
         val pointerRad = (-74.0) * PI / 180.0
         val px = cx + ((outerR - 18f) * cos(pointerRad)).toFloat()
         val py = cy + ((outerR - 18f) * sin(pointerRad)).toFloat()
