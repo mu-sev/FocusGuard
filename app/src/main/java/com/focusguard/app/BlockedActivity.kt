@@ -2,6 +2,8 @@ package com.focusguard.app
 
 import android.content.Context
 import android.content.Intent
+import android.animation.ValueAnimator
+import android.graphics.drawable.GradientDrawable
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Build
@@ -26,6 +28,7 @@ class BlockedActivity : AppCompatActivity() {
 
     private var timer: CountDownTimer? = null
     private lateinit var infoText: TextView
+    private var shieldPulse: ValueAnimator? = null
 
     private val defaultQuotes = listOf(
         "التركيز دلوقتي هو اللي هيوفر عليك ندم بعدين. ارجع لمذاكرتك!",
@@ -64,11 +67,33 @@ class BlockedActivity : AppCompatActivity() {
         }
 
         val shield = TextView(this).apply {
-            text = "🛡️"
-            textSize = 50f
+            text = "✦"
+            textSize = 42f
+            setTextColor(Color.parseColor("#D8CCFF"))
             gravity = Gravity.CENTER
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.parseColor("#463A78"), Color.parseColor("#211A3D"))
+            ).apply {
+                shape = GradientDrawable.OVAL
+                setStroke(2, Color.parseColor("#907CDB"))
+            }
+            elevation = 12f
+            layoutParams = LinearLayout.LayoutParams(112, 112).apply { bottomMargin = 8 }
         }
         layout.addView(shield)
+        shieldPulse = ValueAnimator.ofFloat(1f, 1.055f).apply {
+            duration = 1250L
+            repeatMode = ValueAnimator.REVERSE
+            repeatCount = ValueAnimator.INFINITE
+            addUpdateListener {
+                val scale = it.animatedValue as Float
+                shield.scaleX = scale
+                shield.scaleY = scale
+                shield.alpha = 0.88f + ((scale - 1f) * 2.5f)
+            }
+            start()
+        }
 
         val title = TextView(this).apply {
             text = "ممنوع الفتح وقت التركيز!"
@@ -86,7 +111,16 @@ class BlockedActivity : AppCompatActivity() {
             setTextColor(Color.parseColor("#F8FAFC"))
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            setPadding(0, 0, 0, 2)
+            background = GradientDrawable().apply {
+                cornerRadius = 22f
+                setColor(Color.parseColor("#211D39"))
+                setStroke(1, Color.parseColor("#554A83"))
+            }
+            setPadding(30, 14, 30, 14)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = 10; bottomMargin = 4 }
         }
         layout.addView(appNameTv)
 
@@ -198,6 +232,10 @@ class BlockedActivity : AppCompatActivity() {
         layout.addView(btnChallenge)
 
         setContentView(layout)
+        layout.alpha = 0f
+        layout.translationY = 18f
+        layout.animate().alpha(1f).translationY(0f).setDuration(420L)
+            .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
         startCountdown()
     }
 
@@ -290,6 +328,8 @@ class BlockedActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         timer?.cancel()
+        shieldPulse?.cancel()
+        shieldPulse = null
         super.onDestroy()
     }
 
