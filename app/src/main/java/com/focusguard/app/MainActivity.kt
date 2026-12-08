@@ -122,6 +122,14 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (prefs.getBoolean("strict_block_exit", false) &&
+            prefs.getLong("session_end_time", 0L) > System.currentTimeMillis()) {
+            Toast.makeText(this, s("أنت في جلسة تركيز — ارجع لهدفك لما تقدر", "Focus session active — return to your task when ready"), Toast.LENGTH_SHORT).show()
+        }
+    }
+
     override fun onDestroy() {
         uiTimer?.cancel()
         whiteNoisePlayer.stop()
@@ -902,6 +910,9 @@ class MainActivity : AppCompatActivity() {
         addFeatureToggle("strict_full_screen", "ملء الشاشة أثناء التركيز", "Full Screen during focus") { applyImmersiveMode(it) }
         addFeatureToggle("strict_vibration", "اهتزاز عند التنبيهات", "Vibrate on focus alerts")
         addFeatureToggle("strict_block_exit", "تنبيه عند محاولة الخروج من التطبيق", "Warn when leaving the app")
+        addFeatureToggle("floating_timer_enabled", "Floating Pomodoro Timer — مؤقت عائم", "Floating Pomodoro Timer") {
+            ensureServiceRunningIfNeeded()
+        }
 
         col.addView(TextView(this).apply {
             text = s("قفل الهاتف بالكامل وFlip Phone يحتاجان صلاحيات خاصة، ولن يتم تفعيلهما دون إعداد واضح.", "Full phone lock and Flip Phone require special device/sensor support and are not enabled without explicit setup.")
