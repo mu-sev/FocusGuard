@@ -138,6 +138,22 @@ class FocusBlockerService : Service() {
             .setAutoCancel(true)
             .build()
         nm.notify(id, notif)
+        if (getSharedPreferences("FocusGuardPrefs", Context.MODE_PRIVATE).getBoolean("strict_vibration", false)) {
+            try {
+                val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    (getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as android.os.VibratorManager).defaultVibrator
+                } else {
+                    @Suppress("DEPRECATION")
+                    getSystemService(Context.VIBRATOR_SERVICE) as android.os.Vibrator
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    vibrator.vibrate(android.os.VibrationEffect.createOneShot(180L, android.os.VibrationEffect.DEFAULT_AMPLITUDE))
+                } else {
+                    @Suppress("DEPRECATION")
+                    vibrator.vibrate(180L)
+                }
+            } catch (_: Exception) { }
+        }
     }
 
     private fun checkForegroundAndEnforce() {
@@ -224,7 +240,8 @@ class FocusBlockerService : Service() {
         if (fgPkg.isNullOrBlank() || fgPkg == packageName) return
         if (isSystemOrLauncher(fgPkg)) return
 
-        val isTargeted = blockedSet.contains(fgPkg) || quotaExceeded
+        val strictBlockApps = prefs.getBoolean("strict_block_apps", true)
+        val isTargeted = (strictBlockApps && blockedSet.contains(fgPkg)) || quotaExceeded
         if (!isTargeted) return
 
         if (fgPkg == lastBlockedPkg && (now - lastBlockedAtMs) < 1200L) {
