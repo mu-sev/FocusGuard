@@ -1714,33 +1714,85 @@ private class WheelTimerPickerView(context: Context) : View(context) {
         super.onDraw(canvas)
         val cx = width / 2f
         val cy = height / 2f
-        if (editable) {
-            val selectionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#332E2458")
-                style = Paint.Style.FILL
-            }
-            val selectionRect = RectF(dpLocal(12f), cy - rowHeight * 0.48f,
-                width - dpLocal(12f), cy + rowHeight * 0.48f)
-            canvas.drawRoundRect(selectionRect, dpLocal(13f), dpLocal(13f), selectionPaint)
+        val density = resources.displayMetrics.scaledDensity
+        val inset = dpLocal(5f)
+        val panel = RectF(inset, inset, width - inset, height - inset)
+        val panelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            shader = LinearGradient(
+                0f, panel.top, width.toFloat(), panel.bottom,
+                intArrayOf(Color.parseColor("#E91B1A38"), Color.parseColor("#D91A1735"),
+                    Color.parseColor("#E9161830")), null, Shader.TileMode.CLAMP
+            )
         }
+        val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#557C5CDB")
+            style = Paint.Style.STROKE
+            strokeWidth = dpLocal(1.4f)
+            setShadowLayer(dpLocal(10f), 0f, 0f, Color.parseColor("#887C5CDB"))
+        }
+        val corner = dpLocal(22f)
+        canvas.drawRoundRect(panel, corner, corner, panelPaint)
+        canvas.drawRoundRect(panel, corner, corner, glowPaint)
+        panelPaint.shader = null
+        glowPaint.clearShadowLayer()
+
         if (!editable) {
             textPaint.color = Color.WHITE
-            textPaint.textSize = 43f * resources.displayMetrics.scaledDensity
+            textPaint.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            textPaint.textSize = 40f * density
             canvas.drawText(String.format(Locale.US, "%02d:%02d", selectedMinutes, seconds),
                 cx, cy + textPaint.textSize * 0.34f, textPaint)
             return
         }
-        for (slot in -2..2) {
-            val y = cy + slot * rowHeight + dragOffset
+
+        val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#B9A7F5")
+            textAlign = Paint.Align.CENTER
+            textSize = 9.5f * density
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            letterSpacing = 0.12f
+        }
+        canvas.drawText("FOCUS DURATION", cx, panel.top + dpLocal(21f), labelPaint)
+
+        val selectedRect = RectF(panel.left + dpLocal(13f), cy - dpLocal(27f),
+            panel.right - dpLocal(13f), cy + dpLocal(27f))
+        val selectedBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#553E2D78")
+            style = Paint.Style.FILL
+        }
+        val selectedStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#AA9B7BFF")
+            style = Paint.Style.STROKE
+            strokeWidth = dpLocal(1f)
+        }
+        canvas.drawRoundRect(selectedRect, dpLocal(15f), dpLocal(15f), selectedBg)
+        canvas.drawRoundRect(selectedRect, dpLocal(15f), dpLocal(15f), selectedStroke)
+
+        for (slot in -1..1) {
             val value = selectedMinutes - slot
             if (value !in 1..600) continue
-            val distance = kotlin.math.abs(slot * rowHeight + dragOffset) / rowHeight
-            val alpha = (255f * (1f - distance * 0.34f)).toInt().coerceIn(45, 255)
-            textPaint.color = Color.argb(alpha, 245, 247, 255)
-            textPaint.textSize = (if (slot == 0) 39f else 25f) * resources.displayMetrics.scaledDensity
-            canvas.drawText(String.format(Locale.US, "%02d:00", value),
+            val y = cy + slot * rowHeight + dragOffset
+            if (slot == 0) {
+                textPaint.color = Color.WHITE
+                textPaint.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                textPaint.textSize = 34f * density
+            } else {
+                textPaint.color = Color.argb(105, 205, 195, 238)
+                textPaint.typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+                textPaint.textSize = 19f * density
+            }
+            canvas.drawText(String.format(Locale.US, "%02d", value),
                 cx, y + textPaint.textSize * 0.34f, textPaint)
         }
+
+        val unitPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#C9BDF5")
+            textAlign = Paint.Align.CENTER
+            textSize = 10f * density
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+        }
+        canvas.drawText("MINUTES  •  SWIPE TO ADJUST", cx, panel.bottom - dpLocal(12f), unitPaint)
     }
 
     private fun dpLocal(value: Float): Float = value * resources.displayMetrics.density
